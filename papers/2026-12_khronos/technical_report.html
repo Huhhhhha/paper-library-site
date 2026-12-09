@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>论文技术报告：Khronos——动态环境中的统一时空度量-语义 SLAM</title>
+<script>
+(function () {
+  try {
+    var t = localStorage.getItem("lp-theme");
+    if (t === "dark" || t === "light") {
+      document.documentElement.setAttribute("data-theme", t);
+    }
+  } catch (e) {}
+})();
+</script>
+<script>
+window.MathJax = {
+  tex: { inlineMath: [["$", "$"]], displayMath: [["$$", "$$"]], processEscapes: true },
+  options: { skipHtmlTags: ["script", "noscript", "style", "textarea", "pre", "code"] }
+};
+(function () {
+  var CDN = [
+    "https://registry.npmmirror.com/mathjax/3.2.2/files/es5/tex-mml-chtml.js",
+    "https://cdn.bootcdn.net/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.js",
+    "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"
+  ];
+  function fail() {
+    document.documentElement.classList.add("no-mathjax");
+    var box = document.createElement("div");
+    box.className = "callout warning";
+    box.innerHTML = '<div class="callout-title">公式未能渲染</div><p>MathJax 加载失败（无网络或 CDN 被拦截）。公式源码已保留在页面中，联网刷新后即可正常显示。</p>';
+    var host = document.getElementById("content");
+    if (host) host.insertBefore(box, host.firstChild);
+  }
+  function load(i) {
+    if (i >= CDN.length) { fail(); return; }
+    var s = document.createElement("script");
+    s.src = CDN[i];
+    s.async = true;
+    s.onerror = function () { s.remove(); load(i + 1); };
+    document.head.appendChild(s);
+  }
+  load(0);
+})();
+</script>
+<style>
+:root{
+  --sidebar-w:300px;
+  --content-w:820px;
+  --bg:#ffffff;
+  --bg-soft:#fafafa;
+  --fg:#333333;
+  --fg-strong:#111418;
+  --muted:#6b7280;
+  --line:#e6e8eb;
+  --line-strong:#d8dde2;
+  --accent:#2563eb;
+  --accent-soft:rgba(37,99,235,.08);
+  --th:#f3f5f7;
+  --code-bg:#f5f7f9;
+  --quote-bg:#f7f9fb;
+  --shadow:0 6px 24px rgba(15,23,42,.06);
+}
+html[data-theme="dark"]{
+  --bg:#16181d;
+  --bg-soft:#121418;
+  --fg:#d7dbe0;
+  --fg-strong:#f1f4f8;
+  --muted:#98a2ae;
+  --line:#2a2f36;
+  --line-strong:#343a43;
+  --accent:#6ea8fe;
+  --accent-soft:rgba(110,168,254,.12);
+  --th:#232830;
+  --code-bg:#1e2229;
+  --quote-bg:#1b1f26;
+  --shadow:0 6px 24px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:84px}
+body{
+  margin:0;background:var(--bg);color:var(--fg);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif;
+  font-size:16px;line-height:1.9;-webkit-font-smoothing:antialiased;
+}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+#progress{position:fixed;top:0;left:0;height:3px;width:0;background:var(--accent);z-index:60;transition:width .1s linear}
+
+/* ---------- sidebar ---------- */
+.sidebar{
+  position:fixed;top:0;left:0;bottom:0;width:var(--sidebar-w);
+  background:var(--bg-soft);border-right:1px solid var(--line);
+  display:flex;flex-direction:column;z-index:50;
+}
+.brand{padding:22px 22px 14px;border-bottom:1px solid var(--line)}
+.brand-kicker{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.brand-title{font-size:15px;font-weight:700;color:var(--fg-strong);line-height:1.5}
+.brand-sub{margin-top:8px;font-size:12px;color:var(--muted)}
+.toc-search{padding:14px 18px 8px}
+.toc-search input{
+  width:100%;padding:8px 12px;border:1px solid var(--line-strong);border-radius:8px;
+  background:var(--bg);color:var(--fg);font-size:13px;outline:none;
+}
+.toc-search input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.toc-nav{flex:1;overflow-y:auto;padding:8px 12px 28px}
+.toc-nav ul{list-style:none;margin:0;padding:0}
+.toc-nav a{
+  display:block;padding:5px 10px;margin:1px 0;border-radius:6px;
+  color:var(--fg);font-size:13.5px;line-height:1.55;border-left:3px solid transparent;
+}
+.toc-nav a:hover{background:var(--accent-soft);text-decoration:none}
+.toc-nav a.active{color:var(--accent);font-weight:600;background:var(--accent-soft);border-left-color:var(--accent)}
+.toc-nav .lvl-3 a{padding-left:24px;font-size:12.8px;color:var(--muted)}
+.toc-nav .lvl-3 a.active{color:var(--accent)}
+
+/* ---------- main ---------- */
+.main{margin-left:var(--sidebar-w);min-height:100vh}
+.toolbar{
+  position:sticky;top:0;z-index:40;height:56px;display:flex;align-items:center;gap:10px;
+  padding:0 28px;background:color-mix(in srgb,var(--bg) 88%,transparent);
+  border-bottom:1px solid var(--line);backdrop-filter:saturate(180%) blur(10px);
+}
+.toolbar .crumb{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toolbar .spacer{flex:1}
+.btn{
+  display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;
+  border:1px solid var(--line-strong);border-radius:8px;background:var(--bg);color:var(--fg);
+  font-size:13px;cursor:pointer;transition:.15s;white-space:nowrap;
+}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn svg{width:15px;height:15px}
+#menu-btn{display:none}
+.article{max-width:var(--content-w);margin:0 auto;padding:46px 56px 90px}
+.article h1{font-size:32px;line-height:1.4;margin:0 0 18px;color:var(--fg-strong);font-weight:750}
+.article h2{
+  font-size:24px;margin:52px 0 16px;padding-bottom:10px;border-bottom:1px solid var(--line);
+  color:var(--fg-strong);font-weight:700;line-height:1.45;
+}
+.article h3{font-size:18.5px;margin:30px 0 10px;color:var(--fg-strong);font-weight:650}
+.article h4{font-size:16px;margin:22px 0 8px;color:var(--fg-strong)}
+.article p{margin:12px 0}
+.article ul,.article ol{margin:12px 0;padding-left:26px}
+.article li{margin:6px 0}
+.article li>ul,.article li>ol{margin:4px 0}
+.article hr{border:0;border-top:1px solid var(--line);margin:40px 0}
+.article strong{color:var(--fg-strong);font-weight:650}
+.article code{
+  padding:2px 5px;border-radius:5px;background:var(--code-bg);
+  font-family:"JetBrains Mono",Consolas,"Courier New",monospace;font-size:.9em;
+}
+.article pre{
+  background:var(--code-bg);border:1px solid var(--line);border-radius:10px;
+  padding:16px;overflow-x:auto;line-height:1.65;font-size:13.5px;
+}
+.article pre code{padding:0;background:none}
+.article blockquote{
+  margin:18px 0;padding:16px 20px;border-left:4px solid var(--line-strong);
+  background:var(--quote-bg);border-radius:0 10px 10px 0;color:var(--fg);
+}
+.article blockquote p{margin:4px 0}
+.article blockquote.lead{border-left-color:var(--accent)}
+.article blockquote.lead strong{color:var(--accent)}
+
+/* callouts */
+.callout{
+  margin:18px 0;padding:14px 18px;border:1px solid var(--line);border-left:4px solid var(--accent);
+  border-radius:10px;background:var(--quote-bg);
+}
+.callout .callout-title{font-weight:700;color:var(--fg-strong);margin-bottom:4px;font-size:15px}
+.callout p{margin:6px 0}
+.callout.tip{border-left-color:#16a34a}
+.callout.warning{border-left-color:#d97706}
+.callout.note{border-left-color:#0891b2}
+.callout.important{border-left-color:#dc2626}
+
+/* figures */
+figure{margin:26px 0;text-align:center}
+figure img{
+  max-width:100%;height:auto;border-radius:8px;
+  box-shadow:var(--shadow);background:#fff;
+}
+figcaption{margin-top:10px;color:var(--muted);font-size:13.5px;line-height:1.7;text-align:center}
+figure.plain img{box-shadow:none}
+
+/* tables */
+.table-wrap{width:100%;overflow-x:auto;margin:18px 0;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.7;background:var(--bg)}
+thead th{
+  background:var(--th);color:var(--fg-strong);font-weight:650;
+  padding:10px 12px;border-bottom:1px solid var(--line-strong);white-space:nowrap;
+}
+tbody td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:nth-child(even){background:color-mix(in srgb,var(--th) 45%,transparent)}
+.align-right{text-align:right}
+.align-center{text-align:center}
+
+/* equation */
+.equation{
+  margin:20px 0;padding:6px 0;overflow-x:auto;
+}
+html.no-mathjax .equation{
+  font-family:"JetBrains Mono",Consolas,"Courier New",monospace;font-size:13px;
+  background:var(--code-bg);border:1px dashed var(--line-strong);border-radius:8px;
+  padding:12px 14px;white-space:pre-wrap;
+}
+
+/* KPI grid */
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:20px 0}
+.kpi .item{padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--bg-soft)}
+.kpi .num{font-size:24px;font-weight:750;color:var(--accent);line-height:1.3}
+.kpi .lbl{font-size:12.5px;color:var(--muted);margin-top:2px}
+
+/* footer */
+.site-footer{
+  max-width:var(--content-w);margin:0 auto;padding:22px 56px 60px;
+  color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);
+}
+
+/* responsive */
+@media (max-width: 980px){
+  :root{--sidebar-w:280px}
+  .article{padding:36px 36px 80px}
+}
+@media (max-width: 760px){
+  .sidebar{transform:translateX(-100%);transition:transform .22s ease;box-shadow:var(--shadow)}
+  body.nav-open .sidebar{transform:translateX(0)}
+  .main{margin-left:0}
+  #menu-btn{display:inline-flex}
+  .article{padding:26px 20px 70px}
+  .article h1{font-size:26px}
+  .article h2{font-size:21px}
+  .toolbar{padding:0 16px}
+}
+
+/* print */
+@media print{
+  #progress,.sidebar,.toolbar,.site-footer{display:none !important}
+  .main{margin-left:0}
+  .article{max-width:none;padding:0}
+  body{font-size:11.5pt;line-height:1.75}
+  h2{break-after:avoid}
+  figure,.table-wrap,pre,blockquote,.callout{break-inside:avoid}
+  a{color:#000;text-decoration:none}
+  figure img{box-shadow:none}
+}
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<div class="book">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-kicker">Technical Report</div>
+      <div class="brand-title">论文技术报告：Khronos——动态环境中的统一时空度量-语义 SLAM</div>
+      <div class="brand-sub">技术报告</div>
+    </div>
+    <div class="toc-search">
+      <input id="toc-filter" type="search" placeholder="筛选章节…" autocomplete="off">
+    </div>
+    <nav class="toc-nav" id="toc-nav">
+<li class="lvl-2"><a href="#h2-1">📋 论文概览</a></li>
+<li class="lvl-2"><a href="#h2-2">🎯 研究背景与动机</a></li>
+<li class="lvl-3"><a href="#h3-2-1">2.1 问题定义</a></li>
+<li class="lvl-3"><a href="#h3-2-2">2.2 现有方法的局限</a></li>
+<li class="lvl-3"><a href="#h3-2-3">2.3 本文的关键思想</a></li>
+<li class="lvl-2"><a href="#h2-3">🔬 方法论</a></li>
+<li class="lvl-3"><a href="#h3-3-1">3.1 整体架构</a></li>
+<li class="lvl-3"><a href="#h3-3-2">3.2 观测模型与估计目标</a></li>
+<li class="lvl-3"><a href="#h3-3-3">3.3 时空局部一致性与片段分解</a></li>
+<li class="lvl-3"><a href="#h3-3-4">3.4 主动窗口：局部估计</a></li>
+<li class="lvl-3"><a href="#h3-3-5">3.5 全局优化：形变图与鲁棒位姿图</a></li>
+<li class="lvl-3"><a href="#h3-3-6">3.6 调和：可形变变化检测</a></li>
+<li class="lvl-2"><a href="#h2-4">📊 实验与结果</a></li>
+<li class="lvl-3"><a href="#h3-4-1">4.1 实验设置</a></li>
+<li class="lvl-3"><a href="#h3-4-2">4.2 主结果：4D 建图与变化检测</a></li>
+<li class="lvl-3"><a href="#h3-4-3">4.3 语义前端与地图信念</a></li>
+<li class="lvl-3"><a href="#h3-4-4">4.4 真实机器人实验</a></li>
+<li class="lvl-3"><a href="#h3-4-5">4.5 运行时间</a></li>
+<li class="lvl-3"><a href="#h3-4-6">4.6 结果小结</a></li>
+<li class="lvl-2"><a href="#h2-5">💡 关键见解</a></li>
+<li class="lvl-2"><a href="#h2-6">🔍 局限性与未来工作</a></li>
+<li class="lvl-3"><a href="#h3-6-1">6.1 分层局限</a></li>
+<li class="lvl-3"><a href="#h3-6-2">6.2 未来工作与可检验协议</a></li>
+<li class="lvl-2"><a href="#h2-7">📚 相关工作对比</a></li>
+<li class="lvl-3"><a href="#h3-7-1">7.1 比较轴</a></li>
+<li class="lvl-3"><a href="#h3-7-2">7.2 方法对比</a></li>
+<li class="lvl-3"><a href="#h3-7-3">7.3 分析</a></li>
+<li class="lvl-2"><a href="#h2-8">🎓 综合评价</a></li>
+<li class="lvl-3"><a href="#h3-8-1">8.1 五维评价</a></li>
+<li class="lvl-3"><a href="#h3-8-2">8.2 校准裁决</a></li>
+<li class="lvl-2"><a href="#h2-9">📎 附录</a></li>
+<li class="lvl-3"><a href="#h3-9-1">9.1 术语表</a></li>
+<li class="lvl-3"><a href="#h3-9-2">9.2 参考资源</a></li>
+    </nav>
+  </aside>
+
+  <div class="main">
+    <div class="toolbar">
+      <button class="btn" id="menu-btn" type="button" aria-label="目录">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <div class="crumb">论文阅读 / 论文技术报告：Khronos——动态环境中的统一时空度量-语义 SLAM</div>
+      <div class="spacer"></div>
+      <button class="btn" id="theme-btn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/><circle cx="12" cy="12" r="4"/></svg>
+        <span id="theme-label">深色</span>
+      </button>
+      <button class="btn" id="print-btn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V3h12v6M6 18H4v-6h16v6h-2"/><rect x="6" y="14" width="12" height="7"/></svg>
+        打印
+      </button>
+    </div>
+
+    <article class="article" id="content">
+<h1 id="top">论文技术报告：Khronos——动态环境中的统一时空度量-语义 SLAM</h1>
+<blockquote class="lead"><p><strong>arXiv ID</strong>：2402.13817v2<br> <strong>原文标题</strong>：Khronos: A Unified Approach for Spatio-Temporal Metric-Semantic SLAM in Dynamic Environments<br> <strong>作者</strong>：Lukas Schmid、Marcus Abate、Yun Chang、Luca Carlone（MIT SPARK Lab）<br> <strong>会议</strong>：Robotics: Science and Systems（RSS）2024<br> <strong>整理日期</strong>：2026-12-09</p></blockquote>
+<hr>
+<h2 id="h2-1">📋 论文概览</h2>
+<div class="table-wrap"><table><thead><tr><th>项目</th><th>内容</th></tr></thead><tbody><tr><td>中文标题</td><td>Khronos：动态环境中的统一时空度量-语义 SLAM</td></tr><tr><td>研究领域</td><td>动态 SLAM、度量-语义建图、长期变化检测、4D 场景理解</td></tr><tr><td>核心问题</td><td>如何在动态环境中同时跟踪短时运动与长期变化，并在线构建任意历史时刻的稠密语义地图</td></tr><tr><td>关键方法</td><td>时空局部一致性假设、物体片段隐变量、三因子分解、形变图鲁棒位姿图优化、射线库变化检测</td></tr><tr><td>实验平台</td><td>TESSE 仿真（Apartment、Office）、Clearpath Jackal、Boston Dynamics Spot</td></tr><tr><td>开源地址</td><td>https://github.com/MIT-SPARK/Khronos</td></tr></tbody></table></div>
+<p><strong>一句话总结</strong>：论文把“任意时刻的场景状态”作为估计目标，用时空局部一致性把问题拆成局部片段估计、全局位姿与关联优化、跨时段调和三层，首次实现实时稠密 4D 度量-语义 SLAM。</p>
+<p><strong>核心贡献</strong>：</p>
+<ol><li>形式化 <strong>SMS（Spatio-temporal Metric-semantic SLAM）</strong> 问题：机器人不仅估计当前地图，还要估计场景在所有历史时刻的状态。</li><li>提出基于<strong>时空局部一致性</strong>的因子分解：把传感噪声、位姿误差、物体运动、长期变化四类误差源分别隔离到局部估计、SLAM、片段调和三个因子中。</li><li>实现 <strong>Khronos</strong> 系统：异步主动窗口负责逐帧局部估计，形变图上的鲁棒位姿图优化负责全局一致性，射线库负责可形变变化检测。</li><li>在 TESSE 仿真的 Apartment 与 Office 场景、以及 Jackal 与 Spot 两个真实平台上验证，变化检测与动态物体指标优于 Hydra、Dynablox、Panoptic Mapping 等组件级基线。</li></ol>
+<figure><img src="assets/fig1.png" alt="Khronos 时空地图总览" style="width:100%"><figcaption>图：<strong>Fig. 1｜短时动态与长期变化的统一时空地图。</strong> 论文提出 Khronos，用于在动态环境中执行度量-语义同时定位与建图（SLAM）时统一推理短时动态与长期变化。上方展示了 Khronos 时空地图中的若干实例，表示场景在所有时刻的状态。左侧品红色为短时动态，并与对应时间区间内观察到的人体动作进行对照；图中给出了检测到的运动点当前与初始包围盒，以及质心轨迹。人体和推车这类非生命物体（左下）都能被检测。右侧是同一场景三个时刻的长期变化：最早实例在 0:20（右上）。机器人穿过走廊期间，一把椅子被移走、一个红色冷藏箱被放到桌上；机器人在 1:52 回到该处并闭环时检测到这些变化（右下）。最后冷藏箱再次被移走，机器人在 3:35 检测到。</figcaption></figure>
+<hr>
+<h2 id="h2-2">🎯 研究背景与动机</h2>
+<h3 id="h3-2-1">2.1 问题定义</h3>
+<p>家庭、医院、工地等共享空间里，人、机器人、推车、家具持续运动，也会在机器人离开后被重新摆放。只维护一张“当前快照”地图的机器人，回到老地方时无法回答三个问题：这里原来有什么、什么时候变的、现在还在不在。用旧地图做导航或抓取，轻则找不到物体，重则把已消失的障碍当成可通行区域。</p>
+<p>论文把场景表示为一组物体与一个静态背景。物体 $i$ 在时刻 $t$ 的状态由表面、位姿与语义标签组成：</p>
+<div class="equation">$$
+O_i^t=\{\Omega_i^t,\ T_{WO_i}^t,\ L_i\}
+$$</div>
+<p>其中 $\Omega_i^t$ 是物体表面，$T_{WO_i}^t$ 是物体相对世界系 $W$ 的位姿，$L_i$ 是语义标签；背景记作 $O_{BG}$，并假设其不随时间变化。机器人轨迹为 $X=\{X^t\}_{t=0,\dots,T}$，每个观测 $Z_j^t$ 由掩码内的三维点集、相对机器人系的位姿与语义标签组成。目标是：在任意当前时刻 $T$，估计所有 $t\le T$ 的场景状态，即求解最大后验问题：</p>
+<div class="equation">$$
+O^\star,X^\star=\arg\max_{O,X} P(O,X\mid Z,\Phi)
+$$</div>
+<p>其中 $\Phi$ 是里程计测量。这个式子只是问题定义：物体数量可变、未知量随时间增长、四类误差源耦合，直接求解不可行。</p>
+<h3 id="h3-2-2">2.2 现有方法的局限</h3>
+<ul><li><strong>度量-语义 SLAM 假设静态世界</strong>：体素、物体级、网格以及 NeRF/高斯泼溅方法能在静态假设下构建稠密语义地图，但动态物体与长期变化会被错误地融进地图。</li><li><strong>动态 SLAM 主要处理短时动态</strong>：DynaSLAM、DynaVINS、Dynablox 等工作提升动态场景下的定位与建图鲁棒性，但多数把动态信息当作外点剔除，或只跟踪当前视野内的运动，不维护长期变化。</li><li><strong>变化检测多为离线或多会话</strong>：Panoptic Mapping、POCD、POV-SLAM 等方法处理长期变化，但通常需要两次或多次会话的静态观测，在线性与稠密语义表征不足。</li><li><strong>两类工作割裂</strong>：短时动态与长期变化分别有成熟工具，但缺少一个统一框架同时推理两者。</li><li><strong>在线与算力约束</strong>：真实机器人只有有限算力，要求系统在运行过程中持续更新，而不是等整段数据收齐后离线批处理。</li></ul>
+<p>论文在引言中把上述缺口归结为一个共同原因：当前测量与地图不一致时，系统无法区分这到底是传感噪声、位姿误差、物体正在运动，还是场景已经改变。</p>
+<h3 id="h3-2-3">2.3 本文的关键思想</h3>
+<p>Khronos 的核心洞察是<strong>时空局部一致性</strong>：在一个足够短的时间窗 $\delta$ 内，位姿误差与场景变化都还很小。因此可以把长时观测切成一段段“局部一致”的<strong>物体片段（Object Fragment）</strong>，让片段充当原始观测与物体之间的隐变量。片段是机器人系下的一块表面、一个相对位姿与一个标签；一旦局部一致性被打破，就开新片段。</p>
+<p>这样一拆，四类误差源自然落到不同因子里：传感噪声被隔离在片段内部，位姿误差交给片段级 SLAM，长期变化交给片段之间的关联与调和。论文声称，这一分解不仅让问题可解，也统一了此前割裂的短时动态与长期变化两种视角。</p>
+<hr>
+<h2 id="h2-3">🔬 方法论</h2>
+<h3 id="h3-3-1">3.1 整体架构</h3>
+<p>Khronos 分为三个异步模块，对应分解后的三个因子：</p>
+<ol><li><strong>主动窗口（Active Window）</strong>：逐帧处理 RGBD 与语义输入，在最近 $\delta$ 时间内维护物体假设，输出成熟片段；复杂度近似常数，是实时性的基座。</li><li><strong>全局优化（Global Optimization）</strong>：只在出现新片段关联或回环时触发，把机器人位姿、片段位姿、背景网格控制点放进同一张形变图做鲁棒优化。</li><li><strong>调和（Reconciliation）</strong>：在全局优化之后运行，用射线库判断片段之间的“存在/不存在”，把场景状态回填到所有历史时刻。</li></ol>
+<figure><img src="assets/fig3.png" alt="Khronos 系统架构" style="width:90%"><figcaption>图：<strong>Fig. 3｜Khronos 的系统数据流。</strong> Khronos 接收机器人里程计 $\Phi$，以及语义与 RGBD 输入 $Z$。主动窗口（Sec. V-A）用这些输入估计局部表示与物体片段 $Y$；随后全局优化（Sec. V-B）估计机器人位姿 $X$ 与片段关联 $A$；最后对优化后的片段状态进行调和（Sec. V-C），得到场景的时空地图。</figcaption></figure>
+<h3 id="h3-3-2">3.2 观测模型与估计目标</h3>
+<p>论文把每个语义掩码产生的一个观测定义为：</p>
+<div class="equation">$$
+Z_j^t=\{\Omega_j^t,\ T_{RZ_j}^t,\ L_j^t\},\qquad
+Z_j^t\sim O_i^t\oplus\eta_O\ \text{ if } O_i^t\in V^t
+$$</div>
+<p>其中 $\Omega_j^t$ 是掩码内的三维点集，$T_{RZ_j}^t$ 是观测相对机器人系的位姿，$L_j^t$ 是语义标签，$V^t$ 是当前可见体积。噪声算子 $\oplus\eta_O$ 不只包含深度噪声，还包含漏检、虚检与语义错误；后续的鲁棒优化与阈值过滤，本质上都在对付这些粗差。</p>
+<p>里程计模型为：</p>
+<div class="equation">$$
+\Phi^t\sim\left(X^{t-1}\right)^{-1}X^t\boxplus\eta_\Phi
+$$</div>
+<p>$\boxplus$ 表示 SE(3) 上的加法。里程计只提供短时相对约束，不能直接当全局真值。</p>
+<h3 id="h3-3-3">3.3 时空局部一致性与片段分解</h3>
+<p>论文假设在短时间窗 $\delta$ 内，位姿估计与场景状态都满足局部一致性：</p>
+<div class="equation">$$
+\left\|\left(\prod_{t'=t-\tau}^{t}\Phi^{t'}\right)\boxminus\left(T_{WR}^{t-\tau}\right)^{-1}T_{WR}^{t}\right\|<\epsilon_s
+\quad\forall t,\ \forall\tau<\delta
+$$</div>
+<div class="equation">$$
+\left\|O_i^t\ominus O_i^{t-\tau}\right\|<\epsilon_t
+\quad\forall t,\ \forall\tau<\delta
+$$</div>
+<p>式 (8) 比较两条相对位姿：左边是里程计在 $[t-\tau,t]$ 上累积出的相对运动，右边是位姿估计给出的相对运动；两者之差小于 $\epsilon_s$，说明短窗内二者一致。式 (9) 表示同一物体在短窗内的状态变化小于 $\epsilon_t$。合起来就是：<strong>短窗内，世界还没变，位姿也还没漂多少</strong>。</p>
+<p>在此基础上，片段定义为 $Y_k=\{\Omega_k,T_{RY_k},L_k\}$，并且是对观测 $Z$ 的最小划分，使每个片段内部满足上述局部一致性；一旦新观测与上一观测的时间差超过 $\delta$，就开新片段。因为片段拼起来完全确定物体，所以可以把后验写成：</p>
+<div class="equation">$$
+P(O,X,Y\mid Z,\Phi)=P(O,X\mid Y,\Phi)\prod_k P(Y_k\mid\bar Z_k,\bar\Phi_k)
+$$</div>
+<p>其中 $\bar Z_k$、$\bar\Phi_k$ 是落在片段 $k$ 时间窗内的观测与里程计。这一步把传感噪声隔离在局部项里：每个片段只用自己的短窗数据估计自己，不需要知道全局地图，因此可以常数时间求解。</p>
+<p>全局项再拆成“片段调和”与“SLAM”：</p>
+<div class="equation">$$
+P(O,X,Y,A\mid Z,\Phi)
+=
+\underbrace{\prod_i P(O_i\mid\bar Y_i,X)}_{\text{片段调和}}
+\;
+\underbrace{P(X,A\mid Y,\Phi)}_{\text{SLAM}}
+\;
+\underbrace{\prod_k P(Y_k\mid\bar Z_k,\bar\Phi_k)}_{\text{局部估计}}
+$$</div>
+<p>三个因子分别对应三类问题：局部估计隔离传感噪声；SLAM 把片段当路标，联合估计位姿与片段关联 $A$；片段调和把同一物体的多个片段拼起来，并推断片段之间物体在不在。论文指出，短时动态（连续运动）自然落在局部项，长期变化（突然出现/消失）自然落在全局项，语义一致性也成为同标签片段才能关联的自然推论。</p>
+<figure><img src="assets/fig2.png" alt="片段与物体的关系" style="width:75%"><figcaption>图：<strong>Fig. 2｜本文公式中的关键变量。</strong> 同一物体 $O_i$ 的所有观测 $Z_j^t$ 被分组为片段 $Y_k$，使局部一致性成立；一旦被打破（如 $t(n)>t(2)+\delta$），测量被分到新片段 $Y_{k+1}$。这样可以用闭集 $\bar Z_k=\{Z_j^0,Z_j^1,Z_j^2\}$ 与 $\bar\Phi_k=\{\Phi^0,\Phi^1\}$ 估计 $Y_k$（左）。当机器人位姿、片段位姿及关联都优化后，物体 $O_i$ 由其全部片段 $\bar Y_i=\{Y_k,Y_{k+1}\}$ 完整确定（右）。</figcaption></figure>
+<h3 id="h3-3-4">3.4 主动窗口：局部估计</h3>
+<p>主动窗口要解决局部项 $\prod_k P(Y_k\mid\bar Z_k,\bar\Phi_k)$。它不维护全局物体，只在一个滑动时间窗内维护一组“物体假设”，用体素 IoU 把新观测贪心关联到假设上，窗口一过就把成熟假设冻结成片段。</p>
+<p><strong>重建。</strong> 系统在机器人周围增量分配体素地图，用投影式 TSDF 融合估计背景表面 $\Omega_{BG}$，再提取成网格。每帧的候选观测来自两路线索：语义掩码，以及几何运动检测——落在“以前观测过的自由空间”里的点一定是动态的，这是 Dynablox 的核心线索。由于只关心短时间窗，论文去掉了 Dynablox 中的 Occupancy、Sensor Sparsity、State Estimation 三项；每个掩码只产生一个测量，前端保持轻量。</p>
+<p><strong>跟踪。</strong> 对每个新观测 $Z_j^t$，计算它与每个假设 $\hat Y_k$ 的体素 IoU：把两组点投到网格对齐的体素滤波器里，统计交并比。语义观测关联到同标签假设，动态观测关联到最近的动态假设，并允许“语义-动态”交叉关联；没有关联上的观测新建假设。之所以敢用贪心，是因为局部一致性保证短窗内关联歧义很小，真正的歧义留给全局优化。</p>
+<p><strong>过滤与转正。</strong> 一旦局部一致性被打破，该假设不能再接收未来观测，从池中移除。移除前做两道过滤：观测数少于 $\tau_Z=15$ 的假设直接拒绝；动态假设如果总位移小于 $\tau_D=1$ m，也拒绝。通过过滤的假设才成为真正的片段，其所有观测被边缘化进片段表示。这个“先多假设、后过滤”的设计，比一上来做硬关联更能容忍分割错误。</p>
+<p><strong>表征。</strong> 片段提取时所有观测都已齐备，因此表征可以自由选择：静态物体用 TSDF 融合成自适应分辨率网格；可形变/动态物体用点云序列表示；背景同样跟踪局部一致性，顶点离开窗口时被提取。异步跟踪保证局部一致性始终成立，也自然处理部分观测与错误观测。</p>
+<h3 id="h3-3-5">3.5 全局优化：形变图与鲁棒位姿图</h3>
+<p>全局优化要解决 SLAM 项 $P(X,A\mid Y,\Phi)$。论文把机器人位姿 $X$、背景网格控制点 $P_M$、片段位姿 $T_{WY_k}$ 放进同一张形变图：控制点从背景网格中采样，用来把位姿修正传递到稠密网格；片段位姿初始化为片段点集质心与单位朝向，并连接到首次观测它的 $X_f$ 与最后一次观测它的 $X_l$。这体现了片段是在机器人系下测量的：机器人位姿被优化时，片段会跟着移动。</p>
+<p>当机器人重新看到某个物体时，系统在片段之间生成候选关联 $E_{YY}$，条件是语义标签相同（开放集下允许相似）且包围盒重叠。初始实现把 $E_{YY}$ 建模为纯平移约束：如果两个片段来自同一物体，它们的质心应该接近；完整的 6DOF 配准留作未来工作。里程计提供的回环边 $E_{LC}$ 也作为候选加入。于是边的集合为：</p>
+<div class="equation">$$
+\mathcal E_{\text{obs}}=\mathcal E_{XX}\cup\mathcal E_{P_MP_M}\cup\mathcal E_{XP_M}\cup\mathcal E_{XY},
+\qquad
+\mathcal E_{\text{can}}=\mathcal E_{YY}\cup\mathcal E_{LC}
+$$</div>
+<p>优化目标为鲁棒位姿图问题：</p>
+<div class="equation">$$
+T^\star=\arg\min_{\substack{T_1,\dots,T_n\in\mathcal T\\ \omega_{ij}\in\{0,1\}}}
+\left[
+\sum_{(i,j)\in\mathcal E_{\text{obs}}}\left\|T_i^{-1}T_j\boxminus\bar T_{ij}\right\|^2_{\Lambda_{ij}}
++
+\sum_{(i,j)\in\mathcal E_{\text{can}}}\left(\omega_{ij}\left\|T_i^{-1}T_j\boxminus\bar T_{ij}\right\|^2_{\Lambda_{ij}}+(1-\omega_{ij})\bar c^2\right)
+\right]
+$$</div>
+<p>其中 $\bar T_{ij}$ 是相对测量，$\Lambda_{ij}$ 是信息矩阵；对片段关联边取 $\operatorname{diag}([0,0,0,\lambda])$，前三个零消掉旋转残差，只约束平移，$\lambda=1$ 取得很宽松，因为片段位置本来就用质心近似。$\omega_{ij}\in\{0,1\}$ 是内点/外点开关，$\bar c^2$ 是外点截断代价。这就是截断最小二乘（TLS）：内点用二次残差，外点付常数代价，比 Huber 等鲁棒核更硬，能把感知混叠造成的错误关联踢掉。论文用渐进非凸（GNC）在 GTSAM 中求解，并同时优化二值权重；求解后更新位姿、收集正确关联、用控制点形变背景网格。</p>
+<figure><img src="assets/fig4.png" alt="形变图结构" style="width:80%"><figcaption>图：**Fig. 4｜所构建形变图 $\mathcal E$ 的概览。** 蓝色是机器人位姿 $X^t$，黄色是背景网格控制点 $P_M$，紫色是片段 $Y_k$。实线是观测边 $\mathcal E_{\text{obs}}$（轨迹、控制点、片段锚定），虚线是候选边 $\mathcal E_{\text{can}}$（片段关联与回环）。片段只连到首末两个机器人位姿，既跟随轨迹，又不会把局部误差强行扩散到全局。</figcaption></figure>
+<h3 id="h3-3-6">3.6 调和：可形变变化检测</h3>
+<p>调和要解决片段调和项 $\prod_i P(O_i\mid\bar Y_i,X)$。片段只记录“看到了什么”，是正证据；要回答“某时刻物体不在”，必须从背景顶点与机器人位姿反推“那条视线当时是空的”。这就是经典的 absence of evidence 与 evidence of absence 的区别：没看到不等于不存在，物体可能只是被遮挡、没进视野，或者分割漏了。</p>
+<p><strong>射线库。</strong> 连接背景顶点 $p_v$ 与当时机器人位置 $p_r$ 的射线，在观测时刻一定穿过自由空间；如果查询点在射线前方，而当时那里是空的，就说明该点不存在。实现上，每当一个背景顶点离开主动窗口，就生成一条代表射线（顶点到观测窗口中点的机器人位置），并把顶点与视点索引存进粗粒度全局哈希表。哈希表可以增量添加，机器人和背景点在各自网格单元内可以自由移动；只有检测到大幅位置变化（如回环）时才整体重算。</p>
+<p><strong>双距离判据。</strong> 对片段表面上的查询点 $p_q$，计算到射线的垂直距离与深度投影：</p>
+<div class="equation">$$
+d_r=\frac{\left\|(p_q-p_r)\times(p_r-p_v)\right\|}{\left\|p_q-p_r\right\|},
+\qquad
+d_d=\frac{(p_q-p_r)\cdot(p_v-p_r)}{\left\|p_q-p_r\right\|}
+$$</div>
+<p>把 $d_d$ 与顶点距离比较：明显小于顶点距离，说明查询点在顶点前方，射线本应穿过它却没看到，判为不存在；与顶点距离接近（容差 $d_{ray}=30$ cm），判为存在；明显大于顶点距离，说明被顶点挡住，判为遮挡，不能下结论。</p>
+<p><strong>时间投票与调和。</strong> 单条射线可能受噪声影响，而且位姿与网格还在优化。论文要求：在 $\tau_{ray}=5$ s 的时间窗内，至少 60% 的射线判为不存在，才把该时刻记为可靠的“不存在证据”。随后对每个物体收集：片段首次被观测之前的最近一次“不存在”证据、片段离开窗口之后的最早一次“不存在”证据、片段窗口内的最早/最晚“存在”证据。物体一定是在“最后一次看到该位置为空”和“第一次看到物体”之间出现的；反过来，在“最后一次看到物体”和“第一次确认该位置为空”之间消失。假设出现/消失时刻在区间内均匀分布，最小期望误差估计就是区间的中点。</p>
+<figure><img src="assets/fig5.png" alt="可形变变化检测" style="width:80%"><figcaption>图：<strong>Fig. 5｜可形变变化检测。</strong> 若 $p_q$ 位于 $p_v$ 前方，说明射线本应穿过 $p_q$，因此 $p_q$ 不存在；类似地，$p_q$ 靠近或位于 $p_v$ 后方，分别表示存在或遮挡。所有 $p_r$ 与 $p_v$ 都可自由移动，因此该方法具有可形变性。</figcaption></figure>
+<figure><img src="assets/fig6.png" alt="调和过程" style="width:80%"><figcaption>图：<strong>Fig. 6｜调和。</strong> 同一物体被访问两次，产生两个片段（橙色与绿色）。片段通过全局优化关联（蓝色箭头）。即使没有语义检测，几何验证也能提供存在或不存在的证据。论文估计物体必然在最后一次存在观测与第一次不存在观测之间消失。</figcaption></figure>
+<hr>
+<h2 id="h2-4">📊 实验与结果</h2>
+<h3 id="h3-4-1">4.1 实验设置</h3>
+<p>论文使用 TESSE 仿真器构建两个同时包含短时动态与长期变化的场景，并在两个真实平台上验证：</p>
+<div class="table-wrap"><table><thead><tr><th>数据集</th><th>时长与轨迹</th><th>场景内容</th><th>动态与变化</th></tr></thead><tbody><tr><td>Apartment</td><td>87 s，39 m，速度不超过 1 m/s</td><td>64 个静态物体</td><td>10 个动态物体，6 个长期变化</td></tr><tr><td>Office</td><td>217 s，181 m，速度不超过 1 m/s</td><td>196 个物体</td><td>6 个动态物体，8 个长期变化</td></tr></tbody></table></div>
+<p>Apartment 是住宅场景的多次访问；Office 是大规模办公场景，中途绕小环，最后回到起点附近闭合大环。动态物体包括人与弹跳的足球；变化物体从大型家具到小型家居物品（桌子、椅子、箱子、花瓶）。真实实验使用 Clearpath Jackal（Intel RealSense D455 RGBD）与 Boston Dynamics Spot，语义分割前端为 OneFormer。</p>
+<p>评价指标为背景、静态物体、动态物体、变化检测四类的 precision、recall、F1。背景顶点与 GT 顶点距离在 20 cm 内算正例；物体与 GT 物体对应算正例；变化与 GT 变化标签（新出现、消失）一致算正例。召回率按评估时刻 $t$ 存在的所有实体计算，而不只计算机器人已经观测到的实体。最终用 4D 指标在所有机器人时刻 $T$ 与信念时刻 $t$ 上平均。</p>
+<p>基线为 Hydra（稠密全局一致度量-语义感知）、Dynablox（稠密建图与动态检测）、Panoptic Mapping（在线长期一致体积建图）。所有方法使用相同分辨率 $\nu=8$ cm 与感知范围 $r=5$ m；为公平比较，使用仿真器 GT 语义，并分别用 GT 位姿与 Kimera VIO 位姿运行。计算平台为 Intel i7-12700H 笔记本 CPU、32 GB 内存。</p>
+<h3 id="h3-4-2">4.2 主结果：4D 建图与变化检测</h3>
+<p>表 4-1 与表 4-2 汇总 Table I 的全部数值。前者给出背景与静态物体，后者给出动态物体与变化检测；每个场景分别使用 GT 位姿与 Kimera 位姿。</p>
+<div class="table-wrap"><table><thead><tr><th>场景</th><th>位姿</th><th>方法</th><th class="align-right">背景 P</th><th class="align-right">背景 R</th><th class="align-right">背景 F1</th><th class="align-right">物体 P</th><th class="align-right">物体 R</th><th class="align-right">物体 F1</th></tr></thead><tbody><tr><td>Apartment</td><td>GT</td><td>Hydra</td><td class="align-right">94.9</td><td class="align-right">83.1</td><td class="align-right">87.7</td><td class="align-right">91.0</td><td class="align-right">28.0</td><td class="align-right">42.3</td></tr><tr><td>Apartment</td><td>GT</td><td>Dynablox</td><td class="align-right">84.6</td><td class="align-right">89.1</td><td class="align-right">86.2</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td></tr><tr><td>Apartment</td><td>GT</td><td>Panoptic Mapping</td><td class="align-right">95.9</td><td class="align-right">56.1</td><td class="align-right">70.3</td><td class="align-right">94.6</td><td class="align-right">49.7</td><td class="align-right">64.3</td></tr><tr><td>Apartment</td><td>GT</td><td>Khronos</td><td class="align-right">96.8</td><td class="align-right">87.6</td><td class="align-right">91.2</td><td class="align-right">91.4</td><td class="align-right">83.9</td><td class="align-right">75.3</td></tr><tr><td>Apartment</td><td>Kimera</td><td>Hydra</td><td class="align-right">94.3</td><td class="align-right">81.5</td><td class="align-right">86.5</td><td class="align-right">93.7</td><td class="align-right">32.3</td><td class="align-right">47.0</td></tr><tr><td>Apartment</td><td>Kimera</td><td>Dynablox</td><td class="align-right">83.5</td><td class="align-right">88.3</td><td class="align-right">85.2</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td></tr><tr><td>Apartment</td><td>Kimera</td><td>Panoptic Mapping</td><td class="align-right">95.2</td><td class="align-right">52.2</td><td class="align-right">67.1</td><td class="align-right">95.6</td><td class="align-right">46.3</td><td class="align-right">61.8</td></tr><tr><td>Apartment</td><td>Kimera</td><td>Khronos</td><td class="align-right">95.4</td><td class="align-right">86.7</td><td class="align-right">90.1</td><td class="align-right">90.7</td><td class="align-right">57.1</td><td class="align-right">69.2</td></tr><tr><td>Office</td><td>GT</td><td>Hydra</td><td class="align-right">96.8</td><td class="align-right">69.4</td><td class="align-right">78.0</td><td class="align-right">95.6</td><td class="align-right">59.1</td><td class="align-right">68.8</td></tr><tr><td>Office</td><td>GT</td><td>Dynablox</td><td class="align-right">85.9</td><td class="align-right">73.2</td><td class="align-right">76.2</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td></tr><tr><td>Office</td><td>GT</td><td>Panoptic Mapping</td><td class="align-right">97.5</td><td class="align-right">70.8</td><td class="align-right">79.0</td><td class="align-right">96.3</td><td class="align-right">58.0</td><td class="align-right">68.7</td></tr><tr><td>Office</td><td>GT</td><td>Khronos</td><td class="align-right">96.3</td><td class="align-right">73.7</td><td class="align-right">80.6</td><td class="align-right">98.7</td><td class="align-right">63.9</td><td class="align-right">74.2</td></tr><tr><td>Office</td><td>Kimera</td><td>Hydra</td><td class="align-right">83.7</td><td class="align-right">56.8</td><td class="align-right">65.2</td><td class="align-right">96.9</td><td class="align-right">49.6</td><td class="align-right">62.1</td></tr><tr><td>Office</td><td>Kimera</td><td>Dynablox</td><td class="align-right">70.8</td><td class="align-right">56.5</td><td class="align-right">60.3</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td></tr><tr><td>Office</td><td>Kimera</td><td>Panoptic Mapping</td><td class="align-right">82.6</td><td class="align-right">56.9</td><td class="align-right">64.8</td><td class="align-right">95.9</td><td class="align-right">54.9</td><td class="align-right">66.3</td></tr><tr><td>Office</td><td>Kimera</td><td>Khronos</td><td class="align-right">83.9</td><td class="align-right">60.3</td><td class="align-right">67.6</td><td class="align-right">98.3</td><td class="align-right">62.4</td><td class="align-right">73.1</td></tr></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>场景</th><th>位姿</th><th>方法</th><th class="align-right">动态 P</th><th class="align-right">动态 R</th><th class="align-right">动态 F1</th><th class="align-right">变化 P</th><th class="align-right">变化 R</th><th class="align-right">变化 F1</th></tr></thead><tbody><tr><td>Apartment</td><td>GT</td><td>Hydra</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td></tr><tr><td>Apartment</td><td>GT</td><td>Dynablox</td><td class="align-right">48.9</td><td class="align-right">95.0</td><td class="align-right">61.3</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td></tr><tr><td>Apartment</td><td>GT</td><td>Panoptic Mapping</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">38.2</td><td class="align-right">56.1</td><td class="align-right">56.1</td></tr><tr><td>Apartment</td><td>GT</td><td>Khronos</td><td class="align-right">90.4</td><td class="align-right">78.6</td><td class="align-right">84.1</td><td class="align-right">31.3</td><td class="align-right">69.1</td><td class="align-right">64.6</td></tr><tr><td>Apartment</td><td>Kimera</td><td>Hydra</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td></tr><tr><td>Apartment</td><td>Kimera</td><td>Dynablox</td><td class="align-right">44.4</td><td class="align-right">95.1</td><td class="align-right">56.2</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td></tr><tr><td>Apartment</td><td>Kimera</td><td>Panoptic Mapping</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">23.4</td><td class="align-right">65.0</td><td class="align-right">47.4</td></tr><tr><td>Apartment</td><td>Kimera</td><td>Khronos</td><td class="align-right">96.4</td><td class="align-right">78.5</td><td class="align-right">86.3</td><td class="align-right">21.3</td><td class="align-right">62.9</td><td class="align-right">45.6</td></tr><tr><td>Office</td><td>GT</td><td>Hydra</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td></tr><tr><td>Office</td><td>GT</td><td>Dynablox</td><td class="align-right">22.6</td><td class="align-right">47.2</td><td class="align-right">23.0</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td></tr><tr><td>Office</td><td>GT</td><td>Panoptic Mapping</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">33.1</td><td class="align-right">32.9</td><td class="align-right">60.4</td></tr><tr><td>Office</td><td>GT</td><td>Khronos</td><td class="align-right">96.0</td><td class="align-right">59.7</td><td class="align-right">73.2</td><td class="align-right">24.5</td><td class="align-right">54.2</td><td class="align-right">66.2</td></tr><tr><td>Office</td><td>Kimera</td><td>Hydra</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td></tr><tr><td>Office</td><td>Kimera</td><td>Dynablox</td><td class="align-right">23.2</td><td class="align-right">43.1</td><td class="align-right">23.5</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td></tr><tr><td>Office</td><td>Kimera</td><td>Panoptic Mapping</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">-</td><td class="align-right">9.6</td><td class="align-right">33.5</td><td class="align-right">38.6</td></tr><tr><td>Office</td><td>Kimera</td><td>Khronos</td><td class="align-right">59.3</td><td class="align-right">54.7</td><td class="align-right">53.9</td><td class="align-right">25.8</td><td class="align-right">52.2</td><td class="align-right">62.0</td></tr></tbody></table></div>
+<p><strong>背景重建。</strong> 各方法总体接近。Dynablox 不把静态物体从背景中分离，因此召回高、精度低；Panoptic Mapping 在 Apartment 中把以前的部分背景误判为已变化并删除，导致召回只有 56.1（GT 位姿）与 52.2（Kimera 位姿）。在带漂移的 Office 场景，Khronos 与 Hydra 的背景 F1 最好（80.6 与 78.0），说明空间优化对背景一致性有明显作用。</p>
+<p><strong>静态物体。</strong> Khronos 的 F1 在 Apartment 为 75.3，高于 Hydra 的 42.3 与 Panoptic Mapping 的 64.3；在 Office 为 74.2，高于 Hydra 的 68.8 与 Panoptic Mapping 的 68.7。Hydra 的低召回主要因为它从背景中分割物体，难以捕捉 Apartment 中的小型物品；Khronos 的多假设跟踪与重建对这种小物体更友好。注意 Khronos 的物体精度并非最高（Apartment 91.4 略低于 Panoptic 的 94.6），增益主要来自召回。</p>
+<p><strong>动态物体。</strong> Dynablox 在 Apartment 的召回为 95.0，但精度只有 48.9，F1 为 61.3；Khronos 通过持久动态物体模型抑制噪声，精度 90.4、召回 78.6、F1 84.1。Office 更难：Dynablox 的 F1 降到 23.0，Khronos 为 73.2（GT 位姿），但 Kimera 位姿下降到 53.9。论文把召回下降部分归因于人贴近机器人快速走过或远离，导致自由空间地图来不及建立、运动线索失效；这是所采用运动线索的机制性限制。</p>
+<p><strong>变化检测。</strong> Khronos 在 Apartment 的 F1 为 64.6，高于 Panoptic Mapping 的 56.1；在 Office 为 66.2，高于 60.4。但在 Apartment + Kimera 位姿下，Khronos 为 45.6，略低于 Panoptic Mapping 的 47.4；在 Office + Kimera 下则以 62.0 明显高于 38.6。说明大场景、长序列中空间一致性对变化检测更关键，而小场景、漂移条件下 Khronos 的优势并不稳定。另一个不能忽略的短板是精度：Khronos 的变化精度只有 31.3（Apartment GT）与 24.5（Office GT），召回 69.1 与 54.2；也就是说，系统倾向于多报变化，F1 被召回撑起，误报率仍高。</p>
+<h3 id="h3-4-3">4.3 语义前端与地图信念</h3>
+<p>Khronos 与分割前端解耦。表 4-3 比较 GT 语义与开放集分割（基于 Segment Anything + CLIP 特征的 OpenSet）在 Apartment 上的变化检测性能。</p>
+<div class="table-wrap"><table><thead><tr><th>位姿</th><th>语义输入</th><th class="align-right">变化 P</th><th class="align-right">变化 R</th><th class="align-right">变化 F1</th></tr></thead><tbody><tr><td>GT</td><td>Ground Truth</td><td class="align-right">31.3</td><td class="align-right">69.1</td><td class="align-right">64.6</td></tr><tr><td>GT</td><td>OpenSet</td><td class="align-right">44.3</td><td class="align-right">67.2</td><td class="align-right">64.4</td></tr><tr><td>Kimera</td><td>Ground Truth</td><td class="align-right">21.3</td><td class="align-right">62.9</td><td class="align-right">45.6</td></tr><tr><td>Kimera</td><td>OpenSet</td><td class="align-right">14.6</td><td class="align-right">50.1</td><td class="align-right">40.4</td></tr></tbody></table></div>
+<p>在 GT 位姿下，开放集分割把精度从 31.3 提到 44.3，召回从 69.1 降到 67.2，F1 几乎不变（64.6 对 64.4）。但在 Kimera 位姿下，F1 从 45.6 降到 40.4，召回从 62.9 降到 50.1。论文的解释是开放集方法的“物体性”定义更弱，容易在物体检测上产生漏检；位姿漂移会进一步放大这种漏检。换言之，语义前端的误差不是被系统完全吸收，而是通过片段关联与变化检测传播。</p>
+<figure><img src="assets/fig7.png" alt="时空信念曲面" style="width:75%"><figcaption>图：**Fig. 7｜给定机器人到当前时刻 $T$ 的观测，场景在不同时刻 $t$ 的时空信念。** 一个轴是机器人已探索时间 $T$，另一个轴是信念时刻 $t<T$；对角线 $T=t$ 表示机器人的“现在”。第一次变化约在 90 s，但机器人尚未再次观测到该物体；随后机器人开始观测到变化，召回上升，新物体出现/消失又会拉低召回；最终机器人闭环并在起点附近检测到多个变化，系统把信息回传到过去，更新对早期时刻的信念。固定 $t=165$ s 可以看到信念质量随更多信息而改善；4D 指标可理解为该曲面的面积。</figcaption></figure>
+<p>图 7 的意义在于区分“在线实时信念”与“最终地图”：对角线是机器人当时能给出的估计，上三角是回看后修正的估计。一个只报告最终地图的系统会掩盖在线阶段的错误；Khronos 用 4D 指标把两者都纳入评价。</p>
+<h3 id="h3-4-4">4.4 真实机器人实验</h3>
+<p><strong>Jackal 实验。</strong> 机器人在夹层场景中先访问公共区域，再绕走廊与厨房，回到公共区域时椅子被移走、冷藏箱新出现；随后更长的轨迹闭环，冷藏箱再次消失。系统同时检测到行人、推车等短时动态。表 4-4 给出人工标注的定量结果。</p>
+<div class="table-wrap"><table><thead><tr><th>类别</th><th class="align-right">精度 P</th><th class="align-right">召回 R</th><th class="align-right">F1</th></tr></thead><tbody><tr><td>物体检测</td><td class="align-right">86.9</td><td class="align-right">97.7</td><td class="align-right">90.2</td></tr><tr><td>长期变化</td><td class="align-right">87.0</td><td class="align-right">66.7</td><td class="align-right">93.9</td></tr></tbody></table></div>
+<p>表 4-4 的物体结果说明 Khronos 能较完整地捕获探索场景中的物体；变化检测的召回只有 66.7，说明仍有三分之一的变化未被检出。需要指出，表中变化 F1 写作 93.9，但按 P=87.0、R=66.7 重算，F1 应约为 75.5；三者与 F1 定义不自洽，疑为论文排版或计算口径问题，引用该数字时应谨慎。短时动态（行人与滚动推车）没有做人工标注，因此没有定量结果。</p>
+<p><strong>Spot 实验。</strong> Spot 在一整层大学建筑中运行，长期变化由机器人在两次观测之间移走或添加物体制造。图 8 展示了移动椅子、移走两个回收箱、改变两把椅子摆放等变化；窗边椅子在 6:30 的地图中仍存在，7:19 回访后旧位置被标记为不存在、新位姿被标记为新出现。短时动态方面，由于相机朝下，只能看到行人的腿，但仍被成功检测。</p>
+<figure><img src="assets/fig8.png" alt="Spot 整层楼时空地图" style="width:100%"><figcaption>图：<strong>Fig. 8｜使用 Boston Dynamics Spot 四足机器人构建的一整层大学建筑的时空地图。</strong> 图中展示长期变化的几个实例：把椅子移到不同位置（左上）、移走两个回收箱（右上）、改变两把椅子的摆放（右下）。图中 Khronos 重建对应较晚的时间戳，检测到的物体在图中高亮。例如，窗边的椅子（右下，3:09）在 6:30 的地图中仍然存在（右上），但在机器人 7:19 回访后，被标记为不存在，并以新位姿重新出现（右下）。论文还展示了短时动态（左下）与人体动作；由于相机朝下，Khronos 只能看到行走人的腿，但成功检测到了。</figcaption></figure>
+<h3 id="h3-4-5">4.5 运行时间</h3>
+<p>主动窗口处理一帧的时间为 <strong>45.5 ± 9.2 ms</strong>，平均 <strong>22.2 FPS</strong>；由于分解后的局部项只依赖短时间窗，复杂度近似常数。其他组件在独立线程中异步运行，不需要每帧执行。</p>
+<figure><img src="assets/fig9.png" alt="运行时间" style="width:80%"><figcaption>图：<strong>Fig. 9｜全局优化各组件（上）与调和各组件（下）的运行时间。</strong> 上图中，目标提取（Object Extraction）偶有尖峰，但通常小于 1 s；网格形变（Mesh Deformation）随观测体积线性增长，一般也小于 1 s；优化（Optimization）只在检测到回环后才变得重要，最坏情况达到数秒，接近序列末尾时出现约 8.5 s 的尖峰。下图中，射线哈希重算（Recompute Ray Hash）在每次从头重算的最坏情况下随时间增长到约 1.5 s；变化检测与调和本身通常小于 0.15 s。</figcaption></figure>
+<p>这张图给出了“实时”的准确边界：<strong>前端是实时的，后端不是每帧实时</strong>。主动窗口的 22.2 FPS 支撑机器人在线运行；全局优化最坏数秒，但因异步且稀疏触发，不阻塞前端。若应用要求每帧都完成全局一致更新，这一架构并不满足。</p>
+<h3 id="h3-4-6">4.6 结果小结</h3>
+<p>在论文报告的多项指标上，Khronos 的变化检测与动态物体 F1 优于组件级基线，静态物体召回优势明显；代价是变化检测精度偏低、对位姿与语义前端敏感、全局后端最坏延迟达数秒。这些取舍与 3.3 节的分解一致：局部项换来了实时性，全局项承担了精度与一致性，调和项承担了长期推理。</p>
+<hr>
+<h2 id="h2-5">💡 关键见解</h2>
+<p><strong>见解 1｜实时性来自分解结构，而不是工程加速。</strong></p>
+<ul><li><strong>主张</strong>：Khronos 的 22.2 FPS 不是把全局优化“优化快了”，而是把逐帧任务限制在局部项内。</li><li><strong>机制</strong>：式 (16) 把后验拆成局部项与全局项，局部项只依赖时间窗内的观测与里程计，因此每帧计算量与场景历史长度无关。</li><li><strong>证据</strong>：主动窗口 45.5 ± 9.2 ms，近似常数；全局优化只在关联/回环时触发（Fig. 9）。</li><li><strong>边界</strong>：全局优化最坏仍达数秒；若场景频繁闭环或要求每帧全局一致，常数时间假设失效。</li><li><strong>启示</strong>：在线语义建图应先设计可分解的估计结构，再谈工程加速；否则优化器再快也会被全局耦合拖住。</li></ul>
+<p><strong>见解 2｜片段是“数据关联粒度”的设计变量。</strong></p>
+<ul><li><strong>主张</strong>：把关联从帧级提升到片段级，是 Khronos 在动态物体与静态物体上同时取得高召回的关键。</li><li><strong>机制</strong>：片段聚合多帧观测，单帧分割噪声与遮挡被平均掉；体素 IoU 在片段级比较，比帧级特征匹配更稳定；15 帧与 1 m 的阈值把短命虚检与“假动态”过滤掉。</li><li><strong>证据</strong>：Apartment 静态物体 F1 75.3 对 Hydra 42.3；动态物体 F1 84.1 对 Dynablox 61.3（Table I）。</li><li><strong>边界</strong>：片段切分依赖 $\delta$；$\delta$ 过大时局部一致性假设失效，过小时片段过碎、关联歧义增加。论文未报告 $\delta$ 的敏感性。</li><li><strong>启示</strong>：数据关联的粒度不是固定超参数，而是与场景动态程度、传感器帧率共同设计的一等变量。</li></ul>
+<p><strong>见解 3｜负证据必须显式建模，不能从“没检测到”直接推断“不存在”。</strong></p>
+<ul><li><strong>主张</strong>：长期变化检测的瓶颈不是正检测，而是如何证明某处“当时是空的”。</li><li><strong>机制</strong>：射线库把背景顶点与机器人视点连成自由空间证据；双距离判据区分前方缺失、近处存在与后方遮挡；60%/5 s 的时间投票抑制优化过程中的瞬时错误。</li><li><strong>证据</strong>：Fig. 5 的三类判定与 Fig. 6 的调和例子；变化检测 F1 64.6 对 Panoptic Mapping 56.1（Apartment GT）。</li><li><strong>边界</strong>：射线法要求有背景表面；大空旷、表面稀疏或强遮挡场景中负证据不可靠。论文自述这一局限。</li><li><strong>启示</strong>：长期建图应把“可见性/自由空间”建模为一等状态，而不是检测器的附属输出。</li></ul>
+<p><strong>见解 4｜关联决策应交给优化器，而不是先关联后优化。</strong></p>
+<ul><li><strong>主张</strong>：把片段关联作为候选边、用二值权重让优化器判内点，比启发式关联更稳健。</li><li><strong>机制</strong>：TLS 对外点付常数代价，GNC 从平滑代价逐步逼近，避免错误关联把位姿拉偏；片段关联边只约束平移，降低了对朝向初值的依赖。</li><li><strong>证据</strong>：式 (17) 与 $\operatorname{diag}([0,0,0,\lambda])$ 的设置；Office + Kimera 位姿下变化 F1 62.0 对 Panoptic Mapping 38.6。</li><li><strong>边界</strong>：纯平移关联无法处理被移动的片段；作者自述需要 6DOF 配准与描述子。</li><li><strong>启示</strong>：数据关联与位姿估计应联合求解；把关联硬化为预处理步骤，会把关联错误不可逆地传给后端。</li></ul>
+<p><strong>见解 5｜统一框架的收益与风险都来自共享假设。</strong></p>
+<ul><li><strong>主张</strong>：Khronos 用一个背景表征同时支撑短时动态与长期变化，这让系统紧凑，也让两类能力共享同一组失效条件。</li><li><strong>机制</strong>：短时动态依赖“点落在已观测自由空间”这一运动线索；长期变化依赖“背景顶点—机器人”射线。两者都要求背景网格与位姿可靠；背景被占、遮挡严重或位姿漂移时，两类检测同时退化。</li><li><strong>证据</strong>：Office + Kimera 位姿下动态 F1 从 73.2 降到 53.9，背景 F1 从 80.6 降到 67.6；Apartment + Kimera 变化 F1 45.6 略低于 Panoptic Mapping 47.4。</li><li><strong>边界</strong>：在静态背景占比高、机器人回访充分的室内场景，共享假设成立；在高度拥挤、快速运动或大空旷场景，假设不成立。</li><li><strong>启示</strong>：统一表征的评估必须报告“共享假设失效”时的联合退化，而不是只报告单模块指标。</li></ul>
+<p><strong>见解 6｜4D 指标揭示了“最终地图”与“在线信念”的差距。</strong></p>
+<ul><li><strong>主张</strong>：只报告最终地图会高估在线系统的实际能力；时空建图应评价信念随时间的演化。</li><li><strong>机制</strong>：4D 指标在所有机器人时刻 $T$ 与信念时刻 $t$ 上平均，对角线是实时信念，上三角是回看修正；信息未到达时，在线信念必然低于最终信念。</li><li><strong>证据</strong>：Fig. 7 中固定 $t=165$ s 的信念随 $T$ 增加而改善；4D 指标等于信念曲面的面积。</li><li><strong>边界</strong>：4D 指标对评价时刻的采样与权重敏感；论文未报告采样密度与方差。</li><li><strong>启示</strong>：后续系统应同时报告“在线时刻指标”和“最终指标”，否则无法区分算法能力与信息延迟。</li></ul>
+<hr>
+<h2 id="h2-6">🔍 局限性与未来工作</h2>
+<h3 id="h3-6-1">6.1 分层局限</h3>
+<div class="table-wrap"><table><thead><tr><th>层级</th><th>局限</th><th>触发条件与失效机制</th><th>影响范围</th><th>缓解路径</th><th>来源</th></tr></thead><tbody><tr><td>假设层</td><td>背景静态 + 短窗局部一致性</td><td>场景快速变化、物体高速运动或 $\delta$ 过大时，片段内部不再满足式 (8)(9)，切分与关联同时出错</td><td>短时动态与长期变化都会退化</td><td>自适应 $\delta$、变化点检测、鲁棒片段切分</td><td>独立判断</td></tr><tr><td>假设层</td><td>依赖位姿、深度与语义前端</td><td>位姿漂移使片段关联与射线几何偏移；开放集分割的“物体性”弱，产生漏检；误差通过片段传播到变化检测</td><td>全系统指标下降，Kimera 行普遍低于 GT 行</td><td>位姿-片段联合优化、多前端融合、前端不确定性建模</td><td>论文 Table II + 独立判断</td></tr><tr><td>方法层</td><td>片段关联用包围盒质心 + 纯平移</td><td>部分观测或遮挡使质心偏移；物体被移动后旧片段与新片段不关联，身份断裂</td><td>全局估计与调和精度下降；移动物体被误判为消失 + 新出现</td><td>6DOF 配准、片段描述子、形状先验</td><td>作者自述</td></tr><tr><td>方法层</td><td>射线法依赖参考表面</td><td>大空旷、表面稀疏或强遮挡场景中，背景顶点不足，负证据缺失</td><td>变化检测召回下降，误报增加</td><td>体素自由空间、LiDAR/多传感器融合、学习式可见性</td><td>作者自述</td></tr><tr><td>证据层</td><td>数据集与统计不足</td><td>两个仿真场景 + 两个真实场景；变化类型以添加/移除为主；无方差、无显著性检验；Table III 的 F1 与 P/R 不自洽；阈值敏感性未报告</td><td>外部效度与结论强度受限</td><td>更大规模、多楼层、移动物体标注、重复实验与显著性检验</td><td>独立判断</td></tr><tr><td>系统层</td><td>片段常驻内存 + 全局优化最坏数秒</td><td>长序列中片段数随物体数 × 访问次数增长；回环时优化与射线哈希重算出现尖峰</td><td>终身建图的内存与延迟不可控</td><td>片段边缘化、增量优化、哈希增量更新</td><td>作者自述 + Fig. 9</td></tr></tbody></table></div>
+<h3 id="h3-6-2">6.2 未来工作与可检验协议</h3>
+<ol><li><strong>6DOF 片段配准与描述子</strong>：在 Apartment/Office 中增加“物体被移动”的标注，评价片段关联的 precision/recall、ID switch 与轨迹误差；对照当前质心 + 纯平移基线，验证移动物体身份能否保持。</li><li><strong>片段边缘化与终身建图</strong>：在 1 小时以上的长序列上测量内存占用、4D F1 随时间衰减与回环延迟；对照“全量保留”与“按访问次数边缘化”两种策略。</li><li><strong>阈值敏感性分析</strong>：对 $\delta$、$\tau_Z$、$\tau_D$、$d_{ray}$、$c_{ray}$、$\tau_{ray}$ 做网格搜索，报告 F1 热力图与运行时间；目前论文只给出单点取值，缺少敏感性证据。</li><li><strong>大空旷场景的变化检测</strong>：引入 LiDAR 或稀疏表面数据集，比较射线法、体素自由空间法与学习式可见性方法；指标为变化 F1 与负证据覆盖率。</li><li><strong>语义前端鲁棒性</strong>：用 OneFormer、SAM/OpenSet、GT 三种前端，在 GT 与 Kimera 位姿下交叉评测，量化前端误差对片段关联与变化检测的传播；论文只报告了 Apartment 的一组对照。</li><li><strong>动态物体身份与轨迹</strong>：为移动物体建立跨片段身份，评价 re-ID 准确率与轨迹误差；这是当前“移动 = 消失 + 新出现”问题的直接对照实验。</li></ol>
+<hr>
+<h2 id="h2-7">📚 相关工作对比</h2>
+<h3 id="h3-7-1">7.1 比较轴</h3>
+<ul><li><strong>地图表征与时间建模</strong>：体素/TSDF、物体级路标、网格/形变图、神经表征；是否显式维护“任意时刻”的状态。</li><li><strong>动态处理范围</strong>：剔除动态点、跟踪动态物体、稠密动态重建、长期变化检测；是否统一短时与长期。</li><li><strong>关联与鲁棒估计</strong>：帧级数据关联、片段级关联、因子图联合优化、鲁棒核/TLS/GNC。</li><li><strong>评测协议与实时性</strong>：离线多会话 vs 在线单序列；是否报告 4D 指标、运行时间与真实平台。</li></ul>
+<h3 id="h3-7-2">7.2 方法对比</h3>
+<div class="table-wrap"><table><thead><tr><th>方法</th><th>问题设定与假设</th><th>核心机制</th><th>相对本文的差异</th><th>证据强度与可比性</th></tr></thead><tbody><tr><td>Hydra</td><td>静态环境、稠密度量-语义 SLAM</td><td>形变图、全局一致的网格与语义</td><td>不做动态与长期变化；Khronos 继承其形变图</td><td>同一仿真协议，可直接比较背景/物体；动态与变化不可比</td></tr><tr><td>Dynablox</td><td>动态环境、稠密建图</td><td>自由空间运动线索、动态点检测</td><td>只处理短时动态，不建长期变化地图</td><td>同一仿真协议，动态指标可比；变化指标不可比</td></tr><tr><td>Panoptic Mapping</td><td>长期变化、在线体积建图</td><td>多分辨率 TSDF、语义一致性</td><td>不做短时动态跟踪；依赖静态观测</td><td>同一仿真协议，变化指标可比；动态指标不可比</td></tr><tr><td>POCD / POV-SLAM</td><td>半静态环境、物体级变化</td><td>概率物体级变化检测、因子图 SLAM</td><td>物体级稀疏表征，非稠密 4D 地图</td><td>数据集与指标不同，不可直接比较</td></tr><tr><td>Changing-SLAM</td><td>动态 + 变化环境、稀疏 SLAM</td><td>贝叶斯滤波检测短时动态、数据关联检测长期变化</td><td>目标是定位鲁棒性，不构建稠密时空地图</td><td>任务目标不同，不可直接比较</td></tr><tr><td>Khronos</td><td>动态 + 变化环境、稠密度量-语义 SLAM</td><td>片段分解、形变图鲁棒 PGO、射线库调和</td><td>统一短时与长期，输出稠密 4D 地图</td><td>两个仿真 + 两个真实平台；缺少端到端同类基线</td></tr></tbody></table></div>
+<h3 id="h3-7-3">7.3 分析</h3>
+<p><strong>继承关系。</strong> Khronos 的形变图来自 Hydra，运动线索来自 Dynablox，语义一致性思想来自 Panoptic Mapping，优化工具来自 GTSAM 与 GNC/TLS。这些组件都不是本文首次提出；论文的贡献在于把它们组织进一个可分解的估计框架，并补上片段调和这一环。</p>
+<p><strong>真正的位移。</strong> 与 Hydra 相比，Khronos 多了片段隐变量与调和；与 Dynablox 相比，多了长期变化与全局优化；与 Panoptic Mapping 相比，多了短时动态跟踪与位姿联合优化。差异的实质是<strong>问题设定从“建当前地图”变成“建所有时刻的地图”</strong>，而不是单点算法替换。</p>
+<p><strong>可比性边界。</strong> 论文没有端到端的 SMS 同类基线，只能与组件 specialists 比较；因此“outperforms baselines”应按指标读：背景与静态物体对 Hydra，动态对 Dynablox，变化对 Panoptic Mapping。跨指标、跨数据集的数字不能直接排序；POCD/POV-SLAM 与 Changing-SLAM 因任务目标不同，只能作定性对照。</p>
+<hr>
+<h2 id="h2-8">🎓 综合评价</h2>
+<h3 id="h3-8-1">8.1 五维评价</h3>
+<p><strong>问题价值。</strong> SMS 是真实瓶颈：服务机器人、工地监测、长期自治都需要“过去某时刻场景是什么”的能力。替代路线（物体级 SLAM、神经隐式建图）能提升表征质量，但没有直接回答“何时变了、变了多少”。问题定义本身有长期价值。</p>
+<p><strong>技术新颖性。</strong> 属于<strong>组合创新 + 新分解</strong>：片段、形变图、TLS/GNC、射线检测都能在文献中找到来源，但“用时空局部一致性把四类误差源拆开”是新的组织方式。单点算法创新有限，系统与问题分解的贡献更大。</p>
+<p><strong>证据强度。</strong> 中等偏上：两个仿真场景、两个真实平台、四类指标、GT 与 Kimera 两种位姿，覆盖了主要失效模式；但没有端到端同类基线，缺少方差与显著性检验，Table III 的 F1 与 P/R 不自洽，阈值敏感性未报告。结论“在多项指标上优于组件级基线”有证据支持；“全面优于所有基线”不成立（例如 Apartment + Kimera 的变化 F1 略低于 Panoptic Mapping）。</p>
+<p><strong>可复现性。</strong> 较高：代码开源、阈值明确（$\tau_Z=15$、$\tau_D=1$ m、$d_{ray}=30$ cm、$c_{ray}=60\%$、$\tau_{ray}=5$ s）、在笔记本 CPU 上实时；但语义前端 OneFormer、仿真器 TESSE 与部分数据集需要额外依赖，复现完整流水线仍有门槛。</p>
+<p><strong>影响边界。</strong> 适合室内、背景占比较高、机器人有回访的语义建图与设施监测；不适合大空旷户外、高速动态、无回环的长序列。若后续工作解决片段边缘化与 6DOF 关联，影响范围会扩大。</p>
+<h3 id="h3-8-2">8.2 校准裁决</h3>
+<p><strong>一句话裁决：系统集成与问题分解的价值大于单点算法创新；Khronos 适合作为在线时空语义建图的工程基线，而不是动态 SLAM 的理论突破。</strong></p>
+<p>推荐阅读对象：做语义 SLAM/3D 场景图的工程师，需要长期变化检测的机器人感知团队，以及研究 4D 建图评测协议的研究者。若只关心单帧动态点剔除，Dynablox 更直接；若只关心离线变化检测，Panoptic Mapping 更轻量；若需要“在线 + 稠密 + 短时 + 长期”的统一系统，Khronos 是目前少数可运行的开源选择。</p>
+<hr>
+<h2 id="h2-9">📎 附录</h2>
+<h3 id="h3-9-1">9.1 术语表</h3>
+<div class="table-wrap"><table><thead><tr><th>英文</th><th>中文</th><th>说明</th></tr></thead><tbody><tr><td>Spatio-temporal Metric-semantic SLAM (SMS)</td><td>时空度量-语义 SLAM</td><td>在所有历史时刻构建稠密语义地图，而非只建当前地图</td></tr><tr><td>Object Fragment</td><td>物体片段</td><td>一个物体在某个短时间窗内被看到的那一部分表面</td></tr><tr><td>Spatio-temporal Local Consistency</td><td>时空局部一致性</td><td>短窗内位姿误差与场景变化都很小</td></tr><tr><td>Active Window</td><td>主动窗口</td><td>只在最近 $\delta$ 时间内维护物体假设的滑动窗口</td></tr><tr><td>TSDF</td><td>截断符号距离场</td><td>把多帧深度图融成体素表面的表示</td></tr><tr><td>Volumetric IoU</td><td>体素交并比</td><td>两组三维点在体素网格上的交并比</td></tr><tr><td>Deformation Graph</td><td>形变图</td><td>用少量控制点把位姿修正传递到稠密网格的图结构</td></tr><tr><td>Pose Graph Optimization (PGO)</td><td>位姿图优化</td><td>位姿作节点、相对测量作边，求全局一致的轨迹与地图</td></tr><tr><td>Truncated Least Squares (TLS)</td><td>截断最小二乘</td><td>残差超过阈值就截断的鲁棒代价</td></tr><tr><td>Graduated Non-Convexity (GNC)</td><td>渐进非凸</td><td>从平滑代价逐步逼近鲁棒代价的优化策略</td></tr><tr><td>Loop Closure</td><td>回环闭合</td><td>机器人回到老地方，用重观测消除累积漂移</td></tr><tr><td>Open-set Semantics</td><td>开放集语义</td><td>不限定类别表，允许没见过的类别</td></tr><tr><td>Reconciliation</td><td>调和</td><td>把片段拼成物体，并推断片段之间物体在不在</td></tr><tr><td>Evidence of Presence / Absence of Evidence</td><td>存在证据 / 缺失证据</td><td>“看到了”与“没看到但不能说明不在”是两回事</td></tr><tr><td>Library of Rays</td><td>射线库</td><td>用“机器人—背景顶点”的视线记录当时哪里是空的</td></tr><tr><td>4D Metric</td><td>4D 指标</td><td>在所有机器人时刻与信念时刻上平均的建图指标</td></tr></tbody></table></div>
+<h3 id="h3-9-2">9.2 参考资源</h3>
+<ul><li>论文 arXiv：https://arxiv.org/abs/2402.13817</li><li>RSS 2024 论文页：https://www.roboticsproceedings.org/rss20/p045.html</li><li>开源代码：https://github.com/MIT-SPARK/Khronos</li><li>TESSE 仿真器：https://github.com/MIT-SPARK/TESSE</li><li>Hydra：https://github.com/MIT-SPARK/Hydra</li><li>Kimera：https://github.com/MIT-SPARK/Kimera</li><li>Dynablox：https://github.com/ethz-asl/dynablox</li><li>Panoptic Mapping：https://github.com/ethz-asl/panoptic_mapping</li><li>GTSAM：https://github.com/borglab/gtsam</li><li>OneFormer：https://github.com/SHI-Labs/OneFormer</li></ul>
+    </article>
+
+    <footer class="site-footer">
+      由 List_paper 技能生成 · 单文件 HTML · 图片位于 assets/ · 公式由 MathJax 渲染
+    </footer>
+  </div>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var label = document.getElementById("theme-label");
+  function syncLabel() { label.textContent = root.getAttribute("data-theme") === "dark" ? "浅色" : "深色"; }
+  syncLabel();
+  document.getElementById("theme-btn").addEventListener("click", function () {
+    var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try { localStorage.setItem("lp-theme", next); } catch (e) {}
+    syncLabel();
+  });
+  document.getElementById("print-btn").addEventListener("click", function () { window.print(); });
+  document.getElementById("menu-btn").addEventListener("click", function () {
+    document.body.classList.toggle("nav-open");
+  });
+
+  // TOC search
+  var filter = document.getElementById("toc-filter");
+  if (filter) {
+    filter.addEventListener("input", function () {
+      var q = this.value.trim().toLowerCase();
+      document.querySelectorAll("#toc-nav li").forEach(function (li) {
+        li.style.display = !q || li.textContent.toLowerCase().indexOf(q) !== -1 ? "" : "none";
+      });
+    });
+  }
+
+  // reading progress
+  var bar = document.getElementById("progress");
+  function onScroll() {
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    bar.style.width = (h > 0 ? (window.scrollY / h) * 100 : 0) + "%";
+  }
+
+  // scroll spy (position based, robust for fast jumps)
+  var links = Array.prototype.slice.call(document.querySelectorAll("#toc-nav a"));
+  var heads = links
+    .map(function (a) {
+      var id = a.getAttribute("href");
+      return id && id.charAt(0) === "#" ? document.getElementById(id.slice(1)) : null;
+    })
+    .filter(Boolean);
+  var activeId = "";
+  function setActive(id) {
+    if (id === activeId) return;
+    activeId = id;
+    var matched = null;
+    links.forEach(function (a) {
+      var hit = a.getAttribute("href") === "#" + id;
+      a.classList.toggle("active", hit);
+      if (hit) matched = a;
+    });
+    if (matched) {
+      var nav = document.getElementById("toc-nav");
+      var nr = nav.getBoundingClientRect();
+      var ar = matched.getBoundingClientRect();
+      if (ar.top < nr.top + 12) nav.scrollTop += ar.top - nr.top - 12;
+      else if (ar.bottom > nr.bottom - 12) nav.scrollTop += ar.bottom - nr.bottom + 12;
+    }
+  }
+  function spy() {
+    if (!heads.length) return;
+    var line = window.scrollY + 120;
+    var cur = heads[0];
+    heads.forEach(function (h) {
+      if (h.getBoundingClientRect().top + window.scrollY <= line) cur = h;
+    });
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 8) {
+      cur = heads[heads.length - 1];
+    }
+    setActive(cur.id);
+  }
+  function onScrollAll() {
+    onScroll();
+    spy();
+  }
+  document.addEventListener("scroll", onScrollAll, { passive: true });
+  window.addEventListener("resize", spy);
+  spy();
+  onScroll();
+  // fallback for environments that do not dispatch scroll events (embedded views, automation)
+  setInterval(function () {
+    if (!document.hidden) spy();
+  }, 600);
+
+  // close mobile nav on click
+  document.querySelectorAll("#toc-nav a").forEach(function (a) {
+    a.addEventListener("click", function () { document.body.classList.remove("nav-open"); });
+  });
+})();
+</script>
+</body>
+</html>
