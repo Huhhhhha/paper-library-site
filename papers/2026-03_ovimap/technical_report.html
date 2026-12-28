@@ -311,60 +311,60 @@ html.no-mathjax .equation{
 <figure><img src="assets/fig2.png" alt="OVI-MAP 流水线总览" style="width:94%"><figcaption>图：<strong>Fig. 2｜所提流水线总览。</strong> (a) 类无关实例地图重建：每一帧 RGB-D 被分割为实体提议，并用几何感知的深度分割加以细化；融合后的分割段被提升到 3D，并通过超点配准与空间投票增量整合进全局 TSDF 实例地图。(b) 增量语义特征聚合：给定全局实例地图，每个实例经深度引导的光线投射重投影到新帧中；视角选择模块依据对象中心的覆盖度识别有信息量的视角；被选中的视角经多尺度裁剪与掩码处理后送入视觉-语言模型（VLM），所得特征按实例聚合，形成稳定的开放集语义嵌入。</figcaption></figure>
 <p>图 2(a) 中，RGB-D 帧分别经过实体分割（CropFormer）与深度分割两条支路，合成几何感知的分割段后提升为局部实例点块，再经局部-全局关联写入 TSDF 体素网格，并以超点配准更新全局实例图。图 2(b) 中，实例地图经带深度先验的光线投射投影到当前帧，视角选择模块结合实例元数据判断哪些帧是某实例的"好视角"，仅这些视角进入多尺度裁剪与 VLM；所得特征由实例-语义管理器聚合到对应实例节点。<strong>语义特征只挂在实例上，不进入 TSDF 体素</strong>，这是整张图最重要的数据流约束。</p>
 <h3 id="h3-3-2">3.2 类无关实例地图重建</h3>
-<h4 id="h4-3-2-35">数据结构：TSDF 体素三元组与动态超点</h4>
+<h4 id="h4-3-2-36">数据结构：TSDF 体素三元组与动态超点</h4>
 <p>场景保存在 TSDF 体素网格 $\mathcal{V}$ 中，每个体素 $v$ 只存三元组：</p>
 <div class="equation">$$v \mapsto (v_{\mathrm{tsdf}},\; v_{\mathrm{weight}},\; v_{\ell})$$</div>
 <ul><li>$v_{\mathrm{tsdf}}$：截断符号距离值（体素到最近表面的带符号距离，离表面过远时截断）；</li><li>$v_{\mathrm{weight}}$：该体素的累计融合权重；</li><li>$v_{\ell}\in\mathbb{N}$：实例编号，$0$ 表示尚未分配——存的是实例身份编号而非类别号。</li></ul>
 <p>实例身份由动态集合的 3D 超点（super-point）管理：</p>
 <div class="equation">$$\mathcal{S}=\{S_1,\dots,S_K\}$$</div>
 <ul><li>每个 $S_k$ 对应一个全局一致的 3D 实例；$K$ 为当前实例数；</li><li>新实例出现时新建超点并分配新编号；补充材料中，空间高度重叠的超点可合并为同一实例。</li></ul>
-<h4 id="h4-3-2-42">2D 实体分割与几何细化</h4>
+<h4 id="h4-3-2-43">2D 实体分割与几何细化</h4>
 <p>对每一帧 RGB-D 计算类无关实体提议：</p>
 <div class="equation">$$\{M_{t,j}\}_{j=1}^{N_t}=\mathrm{EntitySeg}(I_t)$$</div>
 <ul><li>$I_t$：当前帧 RGB 图；$\mathrm{EntitySeg}(\cdot)$：实体分割器（实现为 CropFormer [39]），只强调物体级边界、忽略类别语义；</li><li>$N_t$：本帧提议数；$M_{t,j}$：二值掩码，标识一块可能对应单个物理物体的连贯图像区域。</li></ul>
 <p>为缓解相邻物体共享纹理或颜色时的过合并（over-merge），论文基于深度不连续 [11] 计算几何分割 $G_t$，并用它修正实体掩码：</p>
 <div class="equation">$$\hat{M}_{t,j}=\mathrm{MaskFusion}(M_{t,j}, G_t)$$</div>
 <ul><li>$G_t$：第 $t$ 帧按深度不连续切出的几何分段；</li><li>$\hat{M}_{t,j}$：在深度跳变处被切分、修正后的细化掩码；深度边界提供了外观空间不可见的物体边界。</li><li>论文原文对此句的表述为 "MaskFusion further split mask $G_t$ into smaller pieces according to $\{M_{t,j}\}$"，与公式的主宾顺序相反；按公式与上下文，应理解为用几何分段 $G_t$ 修正实体掩码 $M_{t,j}$。</li></ul>
-<h4 id="h4-3-2-49">3D 提升</h4>
+<h4 id="h4-3-2-50">3D 提升</h4>
 <p>细化后的每个掩码经相机位姿与深度反投影为世界坐标点云：</p>
 <div class="equation">$$P_{t,j}=\left\{\,x = T_t\cdot\left(D_t(u)\,K^{-1}\begin{bmatrix}u\\1\end{bmatrix}\right) : u\in\hat{M}_{t,j}\right\}$$</div>
 <ul><li>$u$：掩码内的 2D 像素（齐次坐标 $[u;1]$）；$K$：相机内参，$K^{-1}[u;1]$ 给出相机系下的射线方向；</li><li>$D_t(u)$：像素 $u$ 处的深度观测，乘射线方向得到相机系 3D 点；</li><li>$T_t\in SE(3)$：相机位姿，把点变换到世界系；$x$：世界系 3D 点；$P_{t,j}$：第 $t$ 帧第 $j$ 个候选实例的局部点云（物体的一部分表面）。</li></ul>
-<h4 id="h4-3-2-53">空间投票关联</h4>
+<h4 id="h4-3-2-54">空间投票关联</h4>
 <p>点云 $P_{t,j}$ 是否属于已有实例，由体素中的实例编号投票决定。令 $V(x)$ 表示点 $x$ 所在体素、$V(x)_{\ell}$ 为该体素的实例编号，则超点 $S_k$ 的票数为：</p>
 <div class="equation">$$\Omega_{j,k}=\left|\left\{\,x\in P_{t,j} : V(x)_{\ell}=k\,\right\}\right|$$</div>
 <div class="equation">$$k^{*}=\arg\max_{k}\Omega_{j,k},\qquad \text{若 }\Omega_{j,k^{*}}>\theta_{\mathrm{assoc}}\text{ 则 } P_{t,j}\mapsto S_{k^{*}}$$</div>
 <ul><li>$\Omega_{j,k}$：点云 $P_{t,j}$ 中落进编号为 $k$ 的体素的点数；</li><li>$\theta_{\mathrm{assoc}}$：固定的重叠阈值（论文未报告具体数值）；超过阈值则认领超点 $S_{k^{*}}$，否则新建超点 $S_{\mathrm{new}}$ 并分配新编号；</li><li>关联仅依赖空间一致性，不使用语义相似度，因此不需要闭集标签集或层级类别先验。</li></ul>
-<h4 id="h4-3-2-58">增量 TSDF 融合与标签稳定化</h4>
+<h4 id="h4-3-2-59">增量 TSDF 融合与标签稳定化</h4>
 <p>认领实例编号 $k^{*}$ 后，点云表面点按标准加权融合 [34] 写入 TSDF 网格，并做逐体素标签支持度累计：</p>
 <div class="equation">$$O_v(k^{*})\leftarrow O_v(k^{*})+1\qquad \forall v=V(x),\;x\in P_{t,j}$$</div>
 <p>处理完第 $t$ 帧后，每个体素将标签刷新为历史累计票数最多的实例：</p>
 <div class="equation">$$v_{\ell}=\arg\max_{k}O_v(k)\qquad \forall v\in\mathcal{V}$$</div>
 <ul><li>$O_v(k)$：体素 $v$ 对实例 $k$ 的标签支持度（累计票数）；</li><li>单帧误关联只贡献一票，被历史累计稀释，从而形成时序稳定的实例地图 $M$。</li></ul>
-<h4 id="h4-3-2-64">补充材料：超点合并与深度先验光线投射</h4>
+<h4 id="h4-3-2-65">补充材料：超点合并与深度先验光线投射</h4>
 <p>过分割由超点合并（补充材料 6.1）处理。两个超点 $S_a, S_b$ 的空间邻近度定义为：</p>
 <div class="equation">$$\mathrm{Spa}(S_a,S_b)=\sum_{P_j\in\mathcal{P}}\mathbb{I}\left[\Omega_{j,a}>\theta_{\mathrm{assoc}}\ \wedge\ \Omega_{j,b}>\theta_{\mathrm{assoc}}\right]$$</div>
 <ul><li>$\mathcal{P}$：所有已插入局部点云的集合（跨全部帧）；$\mathbb{I}[\cdot]$：艾弗森括号（条件成立为 1，否则为 0）；</li><li>$\Omega_{j,a},\Omega_{j,b}$：同一块点云分别落进超点 $S_a$、$S_b$ 的重叠计数；</li><li>若 $\mathrm{Spa}(S_a,S_b)>\theta_{\mathrm{merge}}$（论文未报告数值），两个超点合并为同一实例并共享标签。</li></ul>
 <p>补充材料 6.2 以带深度先验的光线投射把全局实例地图投影回当前帧：对每个像素沿视线向 TSDF 体素网格发射射线，结合输入深度先验，得到全局编号一致、考虑遮挡与多视角一致性的 2D 实例掩码（图 2(b) 中的 Raycast Seg），供视角选择与语义提取使用。</p>
 <h3 id="h3-3-3">3.3 视角自适应语义特征聚合</h3>
-<h4 id="h4-3-3-70">对象中心视角覆盖表示</h4>
+<h4 id="h4-3-3-71">对象中心视角覆盖表示</h4>
 <p>对每个实例 $S_k$ 维护单位球面上的视角覆盖图：</p>
 <div class="equation">$$\mathrm{Cov}_k\in\{0,1\}^{180\times240}$$</div>
 <ul><li>该图把单位球面按球面坐标划分为 $180\times240$ 个方向 bin，1 表示已从该方向观察过该实例；</li><li>当实例首次获得面积大于固定阈值的实例掩码时，取其 3D 包围盒质心作为球心 $c_k$（该面积阈值未报告；$c_k$ 初始化后是否更新亦未说明）。</li></ul>
 <p>对第 $t$ 帧实例 $k$ 的每个可见点 $x\in P_{t,k}$，计算从 $c_k$ 指向该点的单位方向：</p>
 <div class="equation">$$d_{t,x}=\frac{x-c_k}{\lVert x-c_k\rVert}$$</div>
 <p>把 $d_{t,x}$ 转为球面坐标 $(\theta,\phi)$ 并映射到 $\mathrm{Cov}_k$ 的 bin，用于统计本帧占用的方向集合。</p>
-<h4 id="h4-3-3-77">新颖度判据与视角选择</h4>
+<h4 id="h4-3-3-78">新颖度判据与视角选择</h4>
 <p>当前视角的信息量由"新方向占比"衡量：</p>
 <div class="equation">$$\eta_{t,k}=\frac{\left|\mathrm{BinsNewOccupied}(P_{t,k})\right|}{\left|\mathrm{BinsOccupied}(P_{t,k})\right|}$$</div>
 <ul><li>$\mathrm{BinsOccupied}(P_{t,k})$：本帧实例 $k$ 可见点云在球面上占用的全部 bin 集合；</li><li>$\mathrm{BinsNewOccupied}(P_{t,k})$：其中此前 $\mathrm{Cov}_k$ 仍为 0 的 bin 集合；</li><li>若 $\eta_{t,k}>\theta_{\mathrm{novel}}$（预设阈值，未报告数值），则选中该帧做语义提取；选中后把本帧占用的所有 bin 在 $\mathrm{Cov}_k$ 中置 1。</li></ul>
 <p>与"可见像素计数"启发式 [46] 不同，覆盖度判据显式偏好扩展已探索表面的新方向，而非反复选择掩码面积最大的正对视角。</p>
 <figure><img src="assets/fig3.png" alt="视角选择策略对比" style="width:58%"><figcaption>图：<strong>Fig. 3｜视角选择策略对比。</strong> 左图展示像素计数策略 [46]，它优先选择物体掩码面积更大的帧，往往导致冗余的正对视角；右图展示论文提出的对象中心视角覆盖方法，该方法维护一张记录已探索观察方向的球面地图，并选择能提供物体新视角的帧，从而为语义特征提取带来更多样、信息量更大的视角集合。</figcaption></figure>
 <p>图 3 左侧中，绿色实线框（选中）均为椅子的正对大面视角，左后、右后等斜向视角被判为重复而跳过（黑色虚线框）；右侧中，被选中的是右侧斜看、底部仰看等照到新方向 bin 的视角（蓝色射线示意新方向）。两类策略的差别不在选帧数量，而在所选帧之间是否互补。</p>
-<h4 id="h4-3-3-84">对象级 VLM 特征提取</h4>
+<h4 id="h4-3-3-85">对象级 VLM 特征提取</h4>
 <p>对实例 $k$ 的某个选中帧，从两种物体裁剪提取视觉嵌入：</p>
 <div class="equation">$$f^{(1)}_{t,k}=F_{\mathrm{VLM}}(I_t, P_{t,k}),\qquad f^{(2)}_{t,k}=F_{\mathrm{VLM}}(I_t\odot M_{t,k})$$</div>
 <ul><li>$F_{\mathrm{VLM}}(\cdot)$：视觉-语言模型（实现为 SigLIP [60]）；$I_t$：当前帧 RGB 图；</li><li>$P_{t,k}$：该实例的物体范围（2D Mask + BBox，来自光线投射投影）；</li><li>$M_{t,k}$：该实例的二值掩码；$\odot$：逐像素掩码乘；</li><li>第一路为保留上下文的正常裁剪，第二路为抹掉背景像素的掩码裁剪，两路取平均作为本帧观测。</li></ul>
-<h4 id="h4-3-3-88">可见性加权特征更新</h4>
+<h4 id="h4-3-3-89">可见性加权特征更新</h4>
 <p>实例的语义特征 $f_k$ 按可见像素数做滑动平均：</p>
 <div class="equation">$$f_k \leftarrow \frac{w_{\mathrm{sum}}}{w_k+w_{\mathrm{sum}}}\,f_k+\frac{w_k}{2\,(w_k+w_{\mathrm{sum}})}\left(f^{(1)}_{t,k}+f^{(2)}_{t,k}\right)$$</div>
 <ul><li>$f_k$：实例 $k$ 的累计语义特征向量；$w_k$：当前帧该实例的可见像素数；$w_{\mathrm{sum}}$：此前所有已选观测的累计可见像素数；</li><li>两个系数之和为 1：$\frac{w_{\mathrm{sum}}}{w_k+w_{\mathrm{sum}}}+\frac{w_k}{2(w_k+w_{\mathrm{sum}})}\times 2=1$，因此该式是凸组合，等价于对全部被选中观测按可见像素数做在线加权平均；</li><li>历史观测越多，单帧对特征的改动越小；当前帧物体越大越清晰，其权重越高；</li><li>论文在公式下方将 $w_k$ 解释为 "visible object pixels in frame $k$"，但更新发生在第 $t$ 帧，按上下文应为 $w_t$；$w_{\mathrm{sum}}$ 是否只统计被选中并提过特征的帧，论文未说明。</li></ul>
