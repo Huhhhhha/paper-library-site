@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>论文技术报告：FreeOcc——免训练、开放词汇的具身占据预测</title>
+<script>
+(function () {
+  try {
+    var t = localStorage.getItem("lp-theme");
+    if (t === "dark" || t === "light") {
+      document.documentElement.setAttribute("data-theme", t);
+    }
+  } catch (e) {}
+})();
+</script>
+<script>
+window.MathJax = {
+  tex: { inlineMath: [["$", "$"]], displayMath: [["$$", "$$"]], processEscapes: true },
+  options: { skipHtmlTags: ["script", "noscript", "style", "textarea", "pre", "code"] },
+  svg: { fontCache: "global" }
+};
+</script>
+<script defer src="../../assets/mathjax/tex-svg.js"></script>
+<style>
+:root{
+  --sidebar-w:300px;
+  --content-w:820px;
+  --bg:#ffffff;
+  --bg-soft:#fafafa;
+  --fg:#333333;
+  --fg-strong:#111418;
+  --muted:#6b7280;
+  --line:#e6e8eb;
+  --line-strong:#d8dde2;
+  --accent:#2563eb;
+  --accent-soft:rgba(37,99,235,.08);
+  --th:#f3f5f7;
+  --code-bg:#f5f7f9;
+  --quote-bg:#f7f9fb;
+  --shadow:0 6px 24px rgba(15,23,42,.06);
+}
+html[data-theme="dark"]{
+  --bg:#16181d;
+  --bg-soft:#121418;
+  --fg:#d7dbe0;
+  --fg-strong:#f1f4f8;
+  --muted:#98a2ae;
+  --line:#2a2f36;
+  --line-strong:#343a43;
+  --accent:#6ea8fe;
+  --accent-soft:rgba(110,168,254,.12);
+  --th:#232830;
+  --code-bg:#1e2229;
+  --quote-bg:#1b1f26;
+  --shadow:0 6px 24px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:84px}
+body{
+  margin:0;background:var(--bg);color:var(--fg);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif;
+  font-size:16px;line-height:1.9;-webkit-font-smoothing:antialiased;
+}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+#progress{position:fixed;top:0;left:0;height:3px;width:0;background:var(--accent);z-index:60;transition:width .1s linear}
+
+/* ---------- sidebar ---------- */
+.sidebar{
+  position:fixed;top:0;left:0;bottom:0;width:var(--sidebar-w);
+  background:var(--bg-soft);border-right:1px solid var(--line);
+  display:flex;flex-direction:column;z-index:50;
+}
+.brand{padding:22px 22px 14px;border-bottom:1px solid var(--line)}
+.brand-kicker{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.brand-title{font-size:15px;font-weight:700;color:var(--fg-strong);line-height:1.5}
+.brand-sub{margin-top:8px;font-size:12px;color:var(--muted)}
+.toc-search{padding:14px 18px 8px}
+.toc-search input{
+  width:100%;padding:8px 12px;border:1px solid var(--line-strong);border-radius:8px;
+  background:var(--bg);color:var(--fg);font-size:13px;outline:none;
+}
+.toc-search input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.toc-nav{flex:1;overflow-y:auto;padding:8px 12px 28px}
+.toc-nav ul{list-style:none;margin:0;padding:0}
+.toc-nav a{
+  display:block;padding:5px 10px;margin:1px 0;border-radius:6px;
+  color:var(--fg);font-size:13.5px;line-height:1.55;border-left:3px solid transparent;
+}
+.toc-nav a:hover{background:var(--accent-soft);text-decoration:none}
+.toc-nav a.active{color:var(--accent);font-weight:600;background:var(--accent-soft);border-left-color:var(--accent)}
+.toc-nav .lvl-3 a{padding-left:24px;font-size:12.8px;color:var(--muted)}
+.toc-nav .lvl-3 a.active{color:var(--accent)}
+
+/* ---------- main ---------- */
+.main{margin-left:var(--sidebar-w);min-height:100vh}
+.toolbar{
+  position:sticky;top:0;z-index:40;height:56px;display:flex;align-items:center;gap:10px;
+  padding:0 28px;background:color-mix(in srgb,var(--bg) 88%,transparent);
+  border-bottom:1px solid var(--line);backdrop-filter:saturate(180%) blur(10px);
+}
+.toolbar .crumb{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toolbar .spacer{flex:1}
+.btn{
+  display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;
+  border:1px solid var(--line-strong);border-radius:8px;background:var(--bg);color:var(--fg);
+  font-size:13px;cursor:pointer;transition:.15s;white-space:nowrap;
+}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn svg{width:15px;height:15px}
+#menu-btn{display:none}
+.article{max-width:var(--content-w);margin:0 auto;padding:46px 56px 90px}
+.article h1{font-size:32px;line-height:1.4;margin:0 0 18px;color:var(--fg-strong);font-weight:750}
+.article h2{
+  font-size:24px;margin:52px 0 16px;padding-bottom:10px;border-bottom:1px solid var(--line);
+  color:var(--fg-strong);font-weight:700;line-height:1.45;
+}
+.article h3{font-size:18.5px;margin:30px 0 10px;color:var(--fg-strong);font-weight:650}
+.article h4{font-size:16px;margin:22px 0 8px;color:var(--fg-strong)}
+.article p{margin:12px 0}
+.article ul,.article ol{margin:12px 0;padding-left:26px}
+.article li{margin:6px 0}
+.article li>ul,.article li>ol{margin:4px 0}
+.article hr{border:0;border-top:1px solid var(--line);margin:40px 0}
+.article strong{color:var(--fg-strong);font-weight:650}
+.article code{
+  padding:2px 5px;border-radius:5px;background:var(--code-bg);
+  font-family:"JetBrains Mono",Consolas,"Courier New",monospace;font-size:.9em;
+}
+.article pre{
+  background:var(--code-bg);border:1px solid var(--line);border-radius:10px;
+  padding:16px;overflow-x:auto;line-height:1.65;font-size:13.5px;
+}
+.article pre code{padding:0;background:none}
+.article blockquote{
+  margin:18px 0;padding:16px 20px;border-left:4px solid var(--line-strong);
+  background:var(--quote-bg);border-radius:0 10px 10px 0;color:var(--fg);
+}
+.article blockquote p{margin:4px 0}
+.article blockquote.lead{border-left-color:var(--accent)}
+.article blockquote.lead strong{color:var(--accent)}
+
+/* callouts */
+.callout{
+  margin:18px 0;padding:14px 18px;border:1px solid var(--line);border-left:4px solid var(--accent);
+  border-radius:10px;background:var(--quote-bg);
+}
+.callout .callout-title{font-weight:700;color:var(--fg-strong);margin-bottom:4px;font-size:15px}
+.callout p{margin:6px 0}
+.callout.tip{border-left-color:#16a34a}
+.callout.warning{border-left-color:#d97706}
+.callout.note{border-left-color:#0891b2}
+.callout.important{border-left-color:#dc2626}
+
+/* figures */
+figure{margin:26px 0;text-align:center}
+figure img{
+  max-width:100%;height:auto;border-radius:8px;
+  box-shadow:var(--shadow);background:#fff;
+}
+figcaption{margin-top:10px;color:var(--muted);font-size:13.5px;line-height:1.7;text-align:center}
+figure.plain img{box-shadow:none}
+
+/* tables */
+.table-wrap{width:100%;overflow-x:auto;margin:18px 0;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.7;background:var(--bg)}
+thead th{
+  background:var(--th);color:var(--fg-strong);font-weight:650;
+  padding:10px 12px;border-bottom:1px solid var(--line-strong);white-space:nowrap;
+}
+tbody td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:nth-child(even){background:color-mix(in srgb,var(--th) 45%,transparent)}
+.align-right{text-align:right}
+.align-center{text-align:center}
+
+/* equation */
+.equation{
+  margin:20px 0;padding:6px 0;overflow-x:auto;
+}
+html.no-mathjax .equation{
+  font-family:"JetBrains Mono",Consolas,"Courier New",monospace;font-size:13px;
+  background:var(--code-bg);border:1px dashed var(--line-strong);border-radius:8px;
+  padding:12px 14px;white-space:pre-wrap;
+}
+
+/* KPI grid */
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:20px 0}
+.kpi .item{padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--bg-soft)}
+.kpi .num{font-size:24px;font-weight:750;color:var(--accent);line-height:1.3}
+.kpi .lbl{font-size:12.5px;color:var(--muted);margin-top:2px}
+
+/* footer */
+.site-footer{
+  max-width:var(--content-w);margin:0 auto;padding:22px 56px 60px;
+  color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);
+}
+
+/* responsive */
+@media (max-width: 980px){
+  :root{--sidebar-w:280px}
+  .article{padding:36px 36px 80px}
+}
+@media (max-width: 760px){
+  .sidebar{transform:translateX(-100%);transition:transform .22s ease;box-shadow:var(--shadow)}
+  body.nav-open .sidebar{transform:translateX(0)}
+  .main{margin-left:0}
+  #menu-btn{display:inline-flex}
+  .article{padding:26px 20px 70px}
+  .article h1{font-size:26px}
+  .article h2{font-size:21px}
+  .toolbar{padding:0 16px}
+}
+
+/* print */
+@media print{
+  #progress,.sidebar,.toolbar,.site-footer{display:none !important}
+  .main{margin-left:0}
+  .article{max-width:none;padding:0}
+  body{font-size:11.5pt;line-height:1.75}
+  h2{break-after:avoid}
+  figure,.table-wrap,pre,blockquote,.callout{break-inside:avoid}
+  a{color:#000;text-decoration:none}
+  figure img{box-shadow:none}
+}
+</style>
+<style>
+.back-mobile{display:none}
+@media (max-width:760px){.back-mobile{display:inline-flex}}
+.year{margin:16px 10px 6px;font-size:11.5px;letter-spacing:.08em;color:var(--muted);font-weight:700}
+.nav-item{display:block;padding:8px 10px;border-radius:8px;border-left:3px solid transparent;color:var(--fg)}
+.nav-item:hover{background:var(--accent-soft);text-decoration:none}
+.nav-item.active{color:var(--accent);font-weight:600;background:var(--accent-soft);border-left-color:var(--accent)}
+.nav-title{display:block;font-size:13.5px;font-weight:600;line-height:1.5}
+.nav-sub{display:block;font-size:11.5px;color:var(--muted);line-height:1.5}
+.side-foot{padding:12px 20px;border-top:1px solid var(--line);font-size:12px}
+.site-home{display:block;padding:8px 10px;margin-bottom:2px;font-size:13.5px;color:var(--fg);border-radius:8px}
+.site-home:hover{background:var(--accent-soft);text-decoration:none}
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<div class="book">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-kicker">PAPER LIBRARY</div>
+      <div class="brand-title"><a href="../../index.html" style="color:inherit;text-decoration:none">论文阅读库</a></div>
+      <div class="brand-sub">Huhhhhha · 已读 4 篇</div>
+    </div>
+    <div class="toc-search">
+      <input id="paper-filter" type="search" placeholder="搜索论文…" autocomplete="off">
+    </div>
+    <nav class="toc-nav" id="site-nav">
+      <a class="site-home" href="../../index.html">首页</a>
+      <div class="year">2026</div><a class="nav-item active" href="../../papers/2026-04_freeocc/technical_report.html"><span class="nav-title">FreeOcc</span><span class="nav-sub">FreeOcc：免训练、开放词汇的具身占据预测</span></a><a class="nav-item" href="../../papers/2026-03_ovimap/technical_report.html"><span class="nav-title">OVI-MAP</span><span class="nav-sub">OVI-MAP：实例重建与开放词汇语义解耦的在线 3D 实例-语义建图</span></a><a class="nav-item" href="../../papers/2026-12_khronos/technical_report.html"><span class="nav-title">Khronos</span><span class="nav-sub">Khronos：动态环境中的统一时空度量-语义 SLAM</span></a><a class="nav-item" href="../../papers/2026-08_supermap/technical_report.html"><span class="nav-title">SuperMap</span><span class="nav-sub">SuperMap：面向视觉-语言导航的时空 SLAM 系统</span></a>
+    </nav>
+    <div class="side-foot"><a href="https://github.com/Huhhhhha/paper-library-site" target="_blank" rel="noopener">GitHub 仓库 ↗</a></div>
+  </aside>
+
+  <div class="main">
+    <div class="toolbar">
+      <button class="btn" id="menu-btn" type="button" aria-label="目录">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <a class="btn back-mobile" href="../../index.html">← 论文库</a><div class="crumb">论文阅读 / 论文技术报告：FreeOcc——免训练、开放词汇的具身占据预测</div>
+      <div class="spacer"></div>
+      <button class="btn" id="theme-btn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/><circle cx="12" cy="12" r="4"/></svg>
+        <span id="theme-label">深色</span>
+      </button>
+      <button class="btn" id="print-btn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V3h12v6M6 18H4v-6h16v6h-2"/><rect x="6" y="14" width="12" height="7"/></svg>
+        打印
+      </button>
+    </div>
+
+    <article class="article" id="content">
+<h1 id="top">论文技术报告：FreeOcc——免训练、开放词汇的具身占据预测</h1>
+<blockquote class="lead"><p><strong>arXiv ID</strong>：2604.28115<br> <strong>原文标题</strong>：FreeOcc: Training-Free Embodied Open-Vocabulary Occupancy Prediction<br> <strong>作者与机构</strong>：Zeyu Jiang*、Changqing Zhou*（共同一作）、Xingxing Zuo、Changhao Chen（通讯作者）；The Hong Kong University of Science and Technology (Guangzhou)、MBZUAI<br> <strong>整理日期</strong>：2026-12-28</p></blockquote>
+<hr>
+<h2 id="h2-1">📋 论文概览</h2>
+<h3 id="h3-1-1">基本信息</h3>
+<div class="table-wrap"><table><thead><tr><th>项目</th><th>内容</th></tr></thead><tbody><tr><td>中文标题</td><td>FreeOcc：免训练、开放词汇的具身占据预测</td></tr><tr><td>英文标题</td><td>FreeOcc: Training-Free Embodied Open-Vocabulary Occupancy Prediction</td></tr><tr><td>作者</td><td>Zeyu Jiang*、Changqing Zhou*（共同一作）、Xingxing Zuo、Changhao Chen（通讯作者）</td></tr><tr><td>机构</td><td>The Hong Kong University of Science and Technology (Guangzhou)；MBZUAI</td></tr><tr><td>发表信息</td><td>arXiv:2604.28115v1 [cs.RO]，2026 年 4 月 30 日（预印本）</td></tr><tr><td>项目主页</td><td>https://the-masses.github.io/freeocc-web/ （论文未给出代码仓库链接）</td></tr><tr><td>研究领域</td><td>具身占据预测、开放词汇语义、3D 高斯泼溅（3DGS）、SLAM</td></tr><tr><td>关键词</td><td>免训练、开放词汇占据、几何锚定高斯更新、语言嵌入高斯、高斯到占据投影、零样本泛化</td></tr></tbody></table></div>
+<h3 id="h3-1-2">一句话总结</h3>
+<p>论文提出 FreeOcc，把"具身开放词汇占据预测"拆成四层在线流水线——DROID-SLAM 估计位姿与点云、几何锚定的 3D 高斯建图、视觉语言模型的开放词汇语义关联、概率化的高斯到占据投影——在<strong>不训练、不用占据/语义标注、不用真值位姿</strong>的前提下，仅凭单目或 RGB-D 视频流增量构建全局一致的开放词汇占据地图。在 EmbodiedOcc-ScanNet 上，FreeOcc 的 IoU/mIoU 达到 <strong>31.29/13.86</strong>（单目）与 <strong>34.40/15.84</strong>（RGB-D），相对自监督方法提升超过 2 倍；在作者自建的 ReplicaOcc 基准上零样本达到 <strong>46.81/16.93</strong> 与 <strong>55.65/20.90</strong>，而全监督的 EmbodiedOcc 在该基准上 mIoU 为 <strong>0.00</strong>。</p>
+<h3 id="h3-1-3">核心贡献</h3>
+<ul><li><strong>首个免训练、开放词汇的占据预测框架</strong>：训练阶段不需要任何数据，推理只需 RGB（单目）或 RGB-D 流；不需要占据标注、语义标注与真值位姿（表 I 的设定对比）。</li><li><strong>几何歧义的问题诊断与几何锚定高斯更新（GAGU / G-ini）</strong>：指出解耦式 3DGS-SLAM 中"渲染优化只维护渲染一致性、SLAM 后端只维护几何一致性"导致的几何不唯一问题，用"射线对齐的细长椭球初始化 + 高斯中心固定为 SLAM 点"把几何锚回 SLAM。</li><li><strong>ReplicaOcc 基准</strong>：面向室内开放词汇占据预测的紧凑、test-only 基准（8 个 Replica 场景、每场景 44 类、0.08 m 体素），用于评估跨数据集的零样本泛化。</li><li><strong>实验结果</strong>：EmbodiedOcc-ScanNet 上相对自监督方法 IoU/mIoU 提升超过 2 倍；ReplicaOcc 零样本大幅超过全监督与自监督基线；在统一的几何对齐与投影协议下，平均几何 IoU 相对最优 3DGS-SLAM 系统 DROID-Splat 提升 <strong>76.1%</strong>（单目）与 <strong>54.0%</strong>（RGB-D）。</li></ul>
+<h3 id="h3-1-4">系统概念图</h3>
+<figure><img src="assets/fig1.png" alt="FreeOcc 概念图" style="width:95%"><figcaption>图：<strong>Fig. 1｜FreeOcc 是开放词汇占据预测的免训练范式。</strong> 它无需占据、位姿与语义标注，仅用单目或 RGB-D 图像序列增量构建四层地图。右侧面板展示了开放词汇推理在 EmbodiedOcc-ScanNet 上的优势：绿色框对应的 "window" 与 "chair" 被 FreeOcc 正确识别并定位，而真值占据标签（红框）尽管视觉证据清楚，仍把它们粗粒度地归为 "wall" 和 "floor"。</figcaption></figure>
+<p>左半张图给出系统的"三免"定位：输入是 RGB 或 RGB-D 序列，FreeOcc 输出从点云、3D 高斯、语义到占据的四层地图，不需要占据标注、真值位姿与语义标注。右半张图则用 Scene0000_00 的一个具体案例说明<strong>为什么开放词汇有意义</strong>：真值标签受 11 类标注体系约束，把视觉上清晰的窗户与椅子并入了 "wall" 与 "floor"；FreeOcc 按视觉证据输出，反而更接近人的观察。这个案例同时是理解后文 ReplicaOcc 结果（监督方法 mIoU 为 0.00）的关键铺垫：在固定类别口径下，开放词汇系统会被"判错"。</p>
+<hr>
+<h2 id="h2-2">🎯 研究背景与动机</h2>
+<h3 id="h3-2-1">问题定义</h3>
+<p>论文研究<strong>具身语义占据预测（Embodied Semantic Occupancy Prediction）</strong>。与"从单张 RGB 图推断一个局部视锥占据图"的单目场景补全不同，具身设定要求机器人从第一视角观测出发，<strong>在线、增量</strong>地构建<strong>全局一致</strong>的语义占据地图。形式化地，给定 RGB 观测流：</p>
+<div class="equation">$$I_{1:T} = \{I_1, I_2, \dots, I_T\}$$</div>
+<p>目标是实时估计截至时刻 $T$ 的全局 3D 语义占据场：</p>
+<div class="equation">$$O_T \in \mathbb{R}^{X \times Y \times Z \times C}$$</div>
+<p>其中 $(X, Y, Z)$ 是场景体积的三维空间分辨率，$C$ 是语义类别数；每个体素同时编码<strong>几何占据</strong>（occupied / free）与<strong>语义证据</strong>。RGB-D 模式下还可获得深度流 $D_{1:T}$。论文支持两种推理模式：<strong>单目</strong>（仅 RGB）与 <strong>RGB-D</strong>（RGB + 深度），以适配不同的传感平台。</p>
+<p>论文表 I 用"训练需要什么、推理输入什么、输出什么"三个维度把本文与既有方法区分开（O：人工占据标签；S：人工语义标签；P：人工位姿；D：深度；R：RGB 图像；OV：开放词汇语义；OCC：占据预测）：</p>
+<div class="table-wrap"><table><thead><tr><th>方法</th><th>训练需要</th><th>推理输入</th><th>输出</th></tr></thead><tbody><tr><td>全监督 EmbodiedOcc [74]</td><td>O, S, P, D, R</td><td>P, R</td><td>OCC</td></tr><tr><td>全监督 EmbodiedOcc++ [72]</td><td>O, S, P, D, R</td><td>P, R</td><td>OCC</td></tr><tr><td>全监督 RoboOcc [81]</td><td>O, S, P, D, R</td><td>P, R</td><td>OCC</td></tr><tr><td>自监督 GaussTR [27]</td><td>P, R</td><td>P, R</td><td>OV, OCC</td></tr><tr><td>自监督 GaussianOCC [14]</td><td>P, R</td><td>P, R</td><td>OV, OCC</td></tr><tr><td><strong>免训练 FreeOcc (mono)</strong></td><td><strong>–</strong></td><td><strong>R</strong></td><td><strong>OV, OCC</strong></td></tr><tr><td><strong>免训练 FreeOcc (rgbd)</strong></td><td><strong>–</strong></td><td><strong>D, R</strong></td><td><strong>OV, OCC</strong></td></tr></tbody></table></div>
+<p>表里最醒目的一格是 FreeOcc 的"训练"列：它是<strong>空集</strong>。全监督方法训练时五样全要、推理还要真值位姿；自监督方法训练与推理都依赖位姿；只有 FreeOcc 训练不需要数据、推理只吃图像（或图像加深度），且输出多了开放词汇语义 OV。</p>
+<h3 id="h3-2-2">现有方法的局限性</h3>
+<p>论文在引言与问题陈述中给出的局限可归纳为五条：</p>
+<ol><li><strong>体素级监督昂贵且难以扩展</strong>：全监督占据预测（EmbodiedOcc、EmbodiedOcc++、RoboOcc 等）依赖稠密体素级标注，需先做大规模 3D 重建再人工或半自动标注；这样训出的模型在训练分布之外泛化差。</li><li><strong>自监督方法仍依赖准确位姿</strong>：GaussTR、GaussianOCC 等减少了标注需求，并借视觉语言模型引入开放词汇语义，但训练与推理都假设相机位姿已知；作为学习方法，它们容易过拟合特定场景、视角或传感器配置，进入新环境性能明显退化（第 4 章 ReplicaOcc 上 mIoU 接近 0 即为证据）。</li><li><strong>3DGS 的几何不可靠</strong>：3DGS 通常在光度监督下优化，常出现几何不准、深度畸变、视角不一致的伪影；几何边界又常靠启发式密度阈值提取，物体范围模糊或不一致。</li><li><strong>解耦 3DGS-SLAM 的几何歧义</strong>：Photo-SLAM、DROID-Splat 等系统把高斯表示与点式 SLAM 地图分开优化——高斯参数主要为渲染一致性更新，SLAM 后端负责几何一致性，两者互不约束；论文用式 (3) 论证了这种渲染损失只约束沿射线一阶矩，几何解不唯一（见 3.3 节）。</li><li><strong>闭集类别监督</strong>：常规占据估计管线预测固定类别表上的类别概率；换一个数据集类别体系就变（EmbodiedOcc-ScanNet 为 11 类，ReplicaOcc 为 44 类），无法用任意文本查询目标。</li></ol>
+<h3 id="h3-2-3">本文的创新点</h3>
+<p><strong>关键思想</strong>：把"几何"与"语义"分别交给最可信的外部模块，并用<strong>硬约束</strong>而不是软损失把几何贯穿起来。具体地：SLAM（DROID-SLAM）只负责位姿与稀疏点；3DGS 只负责把点云升维成连续外观，且<strong>高斯中心锁死在 SLAM 点上</strong>（GAGU）、初始化沿射线拉长（G-ini）；视觉语言模型只负责给像素提供语言对齐嵌入，再抬到 3D 挂到高斯上（LE-Gaussians）；最后用概率化的"高斯到占据"投影（noisy-OR 算占据、混合后验传播语言特征、文本余弦打分）得到可被任意文本查询的占据场。整条流水线没有学习阶段、没有体素级标注、没有真值位姿，因而在跨数据集场景中不存在"任务参数过拟合"的问题。</p>
+<hr>
+<h2 id="h2-3">🔬 方法论</h2>
+<h3 id="h3-3-1">3.1 整体架构：四层在线流水线</h3>
+<p>FreeOcc 是一个在线、免训练的系统：它显式维护多级场景表示，随着新观测到来以流式方式持续精修。系统由四个紧密耦合的组件构成，分别对应四层地图：<strong>Layer 1</strong> 用 SLAM 骨干给出全局一致的相机位姿与几何重建；<strong>Layer 2</strong> 用几何锚定的 3D 高斯建图把 SLAM 点云升维为连续场景表示；<strong>Layer 3</strong> 用开放词汇语义关联给每颗高斯原语分配语言对齐嵌入；<strong>Layer 4</strong> 用高斯到占据投影把高斯表示转换为体素占据场。</p>
+<figure><img src="assets/fig2.png" alt="FreeOcc 框架总览" style="width:95%"><figcaption>图：<strong>Fig. 2｜FreeOcc 框架总览。</strong> FreeOcc 增量构建多层地图，用于在线开放词汇占据预测。<strong>Layer 1</strong>：SLAM 骨干处理单目或 RGB-D 图像序列，估计相机位姿与稀疏/半稠密点云地图。<strong>Layer 2</strong>：通过 SLAM 引导的点初始化与几何一致的高斯更新策略构建稠密 3D 高斯泼溅（3DGS）地图。<strong>Layer 3</strong>：用视觉语言模型把开放词汇语义特征关联到高斯原语，形成语言嵌入的 3D 高斯语义地图。<strong>Layer 4</strong>：通过概率化的高斯到占据泼溅，把语义高斯地图投影为稠密体素占据表示，从而支持在线开放词汇查询与 3D 场景中的语义定位。</figcaption></figure>
+<p>读图时按颜色虚线框顺着箭头走即可：<strong>Layer 1（绿）</strong> 的输入是 RGB(-D) 序列，DROID-SLAM 骨干输出相机位姿与点云；<strong>Layer 2（蓝）</strong> 的输入是 SLAM 点云而不是图像，经"几何一致的 3D 高斯更新"得到 3D 高斯地图（左下角小图标示意沿射线对齐的椭球）；<strong>Layer 3（紫）</strong> 把 RGB 高斯原语经 VLM 模型变成语义高斯原语；<strong>Layer 4（橙）</strong> 经高斯到占据投影得到占据体素图；右下红框是在 ReplicaOcc Room0 上的在线语言查询示例——问 "Where is 'Lamp'?"，在占据图里定位到灯，回答 "Great! I see the lamp."。</p>
+<p>四层之间的表示是逐层升维的：<strong>稀疏点云</strong>（几何锚点，来自 SLAM）→ <strong>连续 3D 高斯</strong>（稠密表面 + 外观，Layer 2）→ <strong>语言嵌入高斯</strong>（每颗高斯多一个特征向量 $\mathbf{f}_i$，Layer 3）→ <strong>离散体素占据</strong>（占据概率 $\alpha(x)$ 与语言嵌入 $\hat{\mathbf{f}}(x)$，Layer 4）。每一步都是在上一层基础上追加信息而非推倒重来，因此系统可以全流式运行；同时每层只依赖上一层的明确输出，后端模块（SLAM、语义模型）可以替换（第 4 章附录表 VI 验证了这一点）。</p>
+<h3 id="h3-3-2">3.2 Layer 1：SLAM 骨干与几何对应</h3>
+<p><strong>动机与选型</strong>。FreeOcc 不自己训练定位模块，而是直接调用现成的 SLAM 后端处理单目或 RGB-D 序列。论文明确"原则上兼容任意 SLAM 系统"，实际采用 <strong>DROID-SLAM</strong>，理由是强全局几何一致性与单目输入下的鲁棒性。与 MASt3R-SLAM、VGGT-SLAM 这类前馈、基于模型的 SLAM 相比，DROID-SLAM 训练其光流网络时不依赖 SfM 管线的显式 3D 监督，而是通过在长时窗上联合优化给出全局一致的解。</p>
+<p><strong>输出与符号</strong>。DROID-SLAM 产出两样东西：全局一致的相机位姿 $T_{1:T} = \{T_1, \dots, T_T\}$，以及累计的三维点集合</p>
+<div class="equation">$$P_{1:T} = \left\{p_i \in \mathbb{R}^3\right\}_{i=1}^{N_T}$$</div>
+<ul><li>$T_t$：第 $t$ 帧相机位姿（世界系与相机系之间的刚体变换）；</li><li>$p_i$：第 $i$ 个三维点；$N_T$ 为累计点数；</li><li>单目模式下点的深度由 SLAM 自行估计；RGB-D 模式下深度观测直接可用。</li></ul>
+<p>论文强调这两样东西"为下游建图提供稳定的空间参考"，其全局一致性让所有后续模块在<strong>统一坐标系</strong>中工作，是抑制长程几何漂移的关键。</p>
+<p><strong>三个下游接口</strong>。其一，$P_t$ 直接作为 Layer 2 的高斯中心锚点与初始化点（式 (5) 的约束 $\boldsymbol{\mu}_t = P_t$）；其二，Layer 3 用 SLAM 估计的深度把 2D 像素嵌入抬升到 3D；其三，Layer 4 的占据场 $O_T \in \mathbb{R}^{X \times Y \times Z \times C}$ 的所有体素都在该世界坐标系下定义。</p>
+<p><strong>评测时的坐标对齐</strong>。为消除单目或 SLAM 的全局规范自由度（gauge freedom），评测前用 GT 位姿对相机中心求解闭式 <strong>Umeyama 对齐</strong>：单目解 $\mathrm{Sim}(3)=\{s, R, t\}$、RGB-D 解 $\mathrm{SE}(3)=\{R, t\}$，即</p>
+<div class="equation">$$\min_{s, R, t} \sum_i \left\|c_i^{\mathrm{gt}} - \left(s R c_i^{\mathrm{slam}} + t\right)\right\|_2^2$$</div>
+<p>其中 $c_i^{\mathrm{slam}}$、$c_i^{\mathrm{gt}}$ 为匹配的 SLAM 与 GT 相机中心。得到变换后同步作用到高斯地图：均值 $x' = sRx + t$、尺度 $\sigma' = s\sigma$（对数尺度 $\log\sigma' = \log\sigma + \log s$）、朝向 $R'_g = R R_g$。这一步只影响 IoU/mIoU 的坐标对齐，不改变重建本身的质量；但它也说明单目模式下系统输出只到相似变换尺度，没有绝对度量。</p>
+<p><strong>代价</strong>。位姿误差会直接传导到地图：附录表 VII（RGB-D 设置）把估计位姿换成真值位姿，IoU 从 <strong>34.40 升到 45.06</strong>、mIoU 从 <strong>15.84 升到 21.34</strong>。作者在局限中也承认占据图质量与 SLAM 骨干鲁棒性绑定。反过来，模块可替换性是收益：附录表 VI 把骨干换成 MASt3R-SLAM（<strong>33.80/15.66</strong>）或 VGGT-SLAM（<strong>33.09/15.90</strong>，FPS 45.17）后单目指标都高于默认 DROID-SLAM 的 <strong>31.29/13.86</strong>。</p>
+<h3 id="h3-3-3">3.3 Layer 2：几何一致的 3D 高斯构建</h3>
+<p>这是全文的技术核心。Layer 2 向上承接 Layer 1 的位姿与点云，向下决定 Layer 4 占据栅格的几何是否可信。核心思想是：<strong>先论证"只靠渲染损失优化 3D 高斯，几何解是不唯一的"，再用两条硬约束把几何锚回 SLAM——初始化时把高斯做成沿视线拉长的细长椭球（G-ini），优化时把高斯中心锁死在 SLAM 点上（GAGU）</strong>。</p>
+<p><strong>（1）语言嵌入高斯与可微渲染。</strong> 按标准 3DGS 公式，场景被表示为一组语言嵌入高斯原语，每颗参数化为</p>
+<div class="equation">$$G_i = \left(\boldsymbol{\mu}_i,\ \mathbf{s}_i,\ \mathbf{r}_i,\ o_i,\ \mathbf{c}_i,\ \mathbf{f}_i\right)$$</div>
+<ul><li>$\boldsymbol{\mu}_i \in \mathbb{R}^3$：高斯中心（三维均值）；</li><li>$\mathbf{s}_i \in \mathbb{R}^3_+$：各向异性尺度，三根主轴的长度；</li><li>$\mathbf{r}_i$：旋转，决定椭球朝向；</li><li>$o_i$：不透明度（opacity）；</li><li>$\mathbf{c}_i$：颜色；</li><li>$\mathbf{f}_i$：语言对齐的开放词汇特征——在 Layer 3 中才会被填入。</li></ul>
+<p>给定相机内参 $K_{1:T}$ 与全局一致的位姿 $T_{1:T}$，用可微高斯渲染算子把高斯集合 $\mathcal{G}$ 渲染到每一帧：</p>
+<div class="equation">$$\left(\hat{I}_t,\ \hat{D}_t\right) = \mathcal{F}\!\left(\mathcal{G},\ K_t,\ T_t\right),\qquad t = 1, \dots, T \qquad (1)$$</div>
+<ul><li>$\mathcal{F}$：可微高斯渲染算子（把 3D 椭球投到像素平面，再按深度排序做 alpha 合成）；</li><li>$\hat{I}_t$、$\hat{D}_t$：渲染出的 RGB 图与深度图；</li><li>$K_t$、$T_t$：第 $t$ 帧相机内参与位姿（来自 Layer 1，固定不动）。</li></ul>
+<p><strong>（2）常规 3DGS-SLAM 的优化目标。</strong> 设 $\theta$ 收集所有高斯参数，把渲染结果与真实观测 $\{(I_t, D_t)\}_{t=1}^{T}$ 对比，典型的 3DGS 建图求解</p>
+<div class="equation">$$\min_{\theta}\ \sum_{t=1}^{T}\left(\left\|\hat{I}_t - I_t\right\|_2^2 + \beta\left\|\hat{D}_t - D_t\right\|_2^2\right) \qquad (2)$$</div>
+<ul><li>$\theta$：全部高斯参数（中心、尺度、旋转、不透明度、颜色）；</li><li>$I_t$、$D_t$：第 $t$ 帧观测到的真实 RGB 图与深度图；</li><li>$\beta$：平衡 RGB 项与深度项权重的系数；</li><li>目标只有一句话：让渲染结果尽可能像观测。</li></ul>
+<p>论文指出，Photo-SLAM（建在 ORB-SLAM 上）、DROID-Splat（建在 DROID-SLAM 上）这类系统虽然继承了经典 SLAM 的定位精度与效率，但存在一个共同性质：<strong>高斯场景表示独立于点式 SLAM 地图进行优化</strong>——高斯参数主要为维持渲染一致性而更新，几何一致性则由 SLAM 后端负责，两者是解耦（decoupled）的。</p>
+<p><strong>（3）几何歧义的两条论证。</strong> 第一条是线性化论证。设 $\theta^\star$ 是式 (2) 的一个解，在 $\theta^\star$ 附近线性化渲染算子：</p>
+<div class="equation">$$\mathcal{F}(\theta^\star + \delta\theta) \approx \mathcal{F}(\theta^\star) + J\,\delta\theta,\qquad J = \left.\frac{\partial \mathcal{F}}{\partial \theta}\right|_{\theta^\star}$$</div>
+<p>对不可观测或弱可观测的方向，存在非零扰动 $\delta\theta \neq 0$ 使 $J\,\delta\theta = 0$：沿这些方向挪动高斯参数，渲染结果完全不变。于是式 (2) 的解不是孤立的点，而是参数空间里的一片（近）流形。</p>
+<p>第二条是单条射线论证。只看一个像素 $u$，在体积 alpha 合成下：</p>
+<div class="equation">$$\hat{I}(u) = \sum_k w_k(\theta; u)\,c_k,\qquad \hat{D}(u) = \sum_k w_k(\theta; u)\,z_k \qquad (3)$$</div>
+<ul><li>$k$：沿这条射线对像素 $u$ 有贡献的高斯编号；</li><li>$w_k(\theta; u) \ge 0$：射线相关的合成权重（由不透明度与前面高斯的透射率决定）；</li><li>$c_k$：第 $k$ 颗高斯的颜色；$z_k$：第 $k$ 颗高斯沿射线的深度。</li></ul>
+<p>式 (3) <strong>只约束沿射线的两个一阶矩</strong>——颜色加权和与深度加权和。多组不同的"深度—权重"配置 $\{(w_k, z_k)\}$ 可以给出完全相同的 $(\hat{I}(u), \hat{D}(u))$：把一颗近处的高斯调透明、同时把一颗远处的高斯调不透明并配上合适颜色，混合结果可以一模一样。因此即使有深度监督，也存在多组高斯配置解释同一批观测；最小化式 (2) <strong>不保证唯一或全局一致的 3D 几何</strong>，不受约束的高斯更新会逐渐侵蚀 SLAM 后端提供的几何一致性。</p>
+<blockquote><p>[!note] 论证的含义 一个像素只提供沿射线的"颜色和 + 深度和"两个标量，而一颗高斯有中心、三轴尺度、旋转、不透明度、颜色等众多自由度——少数方程约束多数未知数，解必然是一族。解耦系统里渲染损失与 SLAM 几何互不约束，这族解就可能漂到几何错误的位置。</p></blockquote>
+<p><strong>（4）G-ini：几何感知初始化。</strong> 论文的破局是"带几何感知初始化的几何一致 3D 高斯更新策略"。先看初始化：对帧 $t$ 的像素 $u$，由内参 $K_t$ 算出归一化射线方向 $\mathbf{d}_{t,u} \in \mathbb{R}^3$；定义局部旋转 $R_{t,u}$，让它的局部 $+Z$ 轴对齐 $\mathbf{d}_{t,u}$；然后初始化射线对齐的各向异性尺度：</p>
+<div class="equation">$$\mathbf{s}_{t,u} = \left(s_\perp,\ s_\perp,\ s_\parallel\right),\qquad s_\parallel = \gamma\, s_\perp \qquad (4)$$</div>
+<ul><li>$s_\perp$：垂直于射线方向的半径（两根轴取相同值）；</li><li>$s_\parallel$：平行于射线（深度方向）的半径；</li><li>$\gamma$：用户控制的伸长比（$\gamma > 1$ 时椭球沿视线方向被拉长）；</li><li>效果：每颗高斯被初始化为沿传感器射线拉长的细椭球——垂直视线方向压细（不糊到相邻像素或表面），沿视线方向拉长（覆盖深度不确定的范围）。</li></ul>
+<p>论文把这一初始化定位为 "a geometry-aware prior that reduces ambiguity during optimization"：把"深度方向最不确定"这一先验直接写进高斯的初始形状，让优化从更合理的起点出发。论文未给出 $s_\perp$ 与 $\gamma$ 的具体数值。</p>
+<p><strong>（5）GAGU：几何锚定高斯更新。</strong> 给定 SLAM 估计的相机位姿 $T_t$ 与 3D 点位置 $P_t$，高斯中心 $\boldsymbol{\mu}$ 固定为 $P_t$，优化问题变为</p>
+<div class="equation">$$\min_{\theta}\ \sum_{t=1}^{T}\left(\left\|\hat{I}_t - I_t\right\|_2^2 + \beta\left\|\hat{D}_t - D_t\right\|_2^2\right)\quad \text{s.t.}\quad \boldsymbol{\mu}_t = P_t \qquad (5)$$</div>
+<ul><li>$\boldsymbol{\mu}_t$：第 $t$ 帧由 SLAM 点 $P_t$ 初始化出的高斯中心（下标与帧对应）；</li><li>$P_t$：SLAM 在第 $t$ 帧给出的 3D 点位置；</li><li>约束 $\boldsymbol{\mu}_t = P_t$：高斯中心不再由渲染损失驱动，而是锚定在 SLAM 点上；</li><li>渲染损失仍然保留，但职责变了：只负责把形状（尺度、旋转）、不透明度与颜色拟合到观测上，不再挪动几何中心。</li></ul>
+<p>这就是 <strong>Geometrically Anchored Gaussian Updates（GAGU）</strong>。与式 (2) 对比着看最清楚：目标函数一模一样，唯一的差别是多了一条硬约束——正是这条约束把第（3）点说的"解的一族"钉回到 SLAM 给出的几何锚点上。论文的消融（表 V，ReplicaOcc 与 EmbodiedOcc-ScanNet 平均）显示：去掉 GAGU 和 G-ini 后单目 IoU/mIoU 仅 <strong>19.88/10.53</strong>、FPS 10.7；只保留 GAGU 升到 <strong>31.20/12.06</strong>、FPS 26.8；两者都用达到 <strong>39.05/15.40</strong>、FPS 25.3（RGB-D 同趋势：27.98 → 40.18 → 45.03）。与 Photo-SLAM、MonoGS、DROID-Splat 等 3DGS-SLAM 系统相比（表 IV），FreeOcc 的平均几何 IoU 为 <strong>39.34</strong>（单目，次优 DROID-Splat 22.34，<strong>+76.1%</strong>）与 <strong>45.24</strong>（RGB-D，次优 DROID-Splat 29.37，<strong>+54.0%</strong>）。</p>
+<h3 id="h3-3-4">3.4 Layer 3：开放词汇语义关联</h3>
+<p><strong>动机</strong>。常规占据估计管线预测闭集类别，换数据集就要换类别表；FreeOcc 的目标是支持<strong>开放词汇的 3D 查询</strong>，不承诺固定标签空间。因此语义不能做成"分类头"，而要做成与文本同空间的"特征向量"。</p>
+<p><strong>2D 语义来源</strong>。论文使用一个预训练的<strong>开放词汇分割模型</strong>（引用 [60]，一篇免训练开放词汇分割工作）。这类模型为每个像素输出一个<strong>语言对齐嵌入（language-aligned embedding）</strong>，通过计算逐像素嵌入与语言编码器（如 CLIP）输出的文本嵌入之间的相似度，就能定位任意文本 prompt 对应的区域。论文给出输入图像 $I_t$ 后，提取稠密逐像素嵌入：</p>
+<div class="equation">$$\mathbf{z}_t(u) \in \mathbb{R}^{D},\qquad u \text{ 为像素坐标}$$</div>
+<p>其中 $D$ 为嵌入维度（论文未报告具体数值）。</p>
+<p><strong>抬升与挂接</strong>。随后用 SLAM 模块估计的深度把逐像素嵌入抬升到 3D：对每个抬升后的 3D 点，在当前高斯地图里找到与它对应的<strong>几何锚定高斯</strong>（因为高斯中心就锚在 SLAM 点上，这个"点 → 高斯"的对应关系是天然的），再把该像素的语言对齐特征挂到这颗高斯上，成为它的 $\mathbf{f}_i$。由此每颗高斯从 $(\boldsymbol{\mu}, \mathbf{s}, \mathbf{r}, o, \mathbf{c})$ 扩展为 $(\boldsymbol{\mu}, \mathbf{s}, \mathbf{r}, o, \mathbf{c}, \mathbf{f})$，即<strong>语言嵌入高斯（Language-Embedded Gaussians，LE-Gaussians）</strong>，沿用 [85, 58] 的思路。这些逐高斯语言特征存在高斯地图里，在后续高斯到占据投影时被任意文本 prompt 查询。</p>
+<p><strong>作用与边界</strong>。语义挂在 3D 高斯而不是单帧 2D 像素上，意味着同一颗高斯可以被多帧观测、特征在 3D 层面聚合；建图时不需要预先决定"要查哪些词"，查询时把文本编码进来算相似度即可。论文没有说明同一颗高斯被多帧观测时特征是覆盖、平均还是加权融合——这是复现时的空缺之一。附录表 VI 的语义模型替换实验显示：把默认语义模型换成 SEEM 得 <strong>31.18/8.35</strong>、换成 DINOv2 得 <strong>31.59/8.18</strong>，IoU 几乎不变而 mIoU 从 13.86 明显下降，说明几何占据估计对语义模块不敏感，而语义质量高度依赖语义模块。</p>
+<h3 id="h3-3-5">3.5 Layer 4：高斯到占据投影</h3>
+<p><strong>动机</strong>。Layer 4 是系统的"出口"：把连续的高斯表示转换成离散体素占据场，使每个体素既能回答"有没有东西"（占据概率），又能按任意文本回答"是什么"（语言嵌入）。论文沿用 GaussianFormer2 [25] 的高斯到占据投影范式，但把它的闭集"逐类概率聚合"换成"语言特征传播"，得到<strong>语言嵌入占据图（LE-occupancy）</strong>。</p>
+<p><strong>邻域检索与协方差</strong>。对查询 3D 位置 $x$，取邻近的 LE-Gaussian 原语集合 $\mathcal{H}(x) = \{G_k\}_{k=1}^{P(x)}$，其中 $P(x) = \lvert \mathcal{H}(x) \rvert$；由第 $k$ 颗高斯的旋转 $\mathbf{r}_k$ 与尺度 $\mathbf{s}_k$ 构造协方差：</p>
+<div class="equation">$$\boldsymbol{\Sigma}_k = R(\mathbf{r}_k)\,\mathrm{diag}\!\left(\mathbf{s}_k^2\right)\,R(\mathbf{r}_k)^{\mathsf{T}}$$</div>
+<ul><li>$R(\mathbf{r}_k)$：由旋转参数得到的旋转矩阵；</li><li>$\mathrm{diag}(\mathbf{s}_k^2)$：把三轴尺度平方后放到对角线上；</li><li>先拉伸再旋转，得到这颗椭球在世界系里的协方差 $\boldsymbol{\Sigma}_k$，决定椭球的胖瘦与朝向。</li></ul>
+<p><strong>单颗高斯的空间支撑</strong>：</p>
+<div class="equation">$$\alpha_k(x) = \exp\!\left(-\frac{1}{2}\left(x-\boldsymbol{\mu}_k\right)^{\mathsf{T}}\boldsymbol{\Sigma}_k^{-1}\left(x-\boldsymbol{\mu}_k\right)\right),\qquad G_k \in \mathcal{H}(x) \qquad (6)$$</div>
+<ul><li>$x - \boldsymbol{\mu}_k$：体素位置相对高斯中心的偏移；</li><li>$\boldsymbol{\Sigma}_k^{-1}$ 出现在二次型里，就是马氏距离：沿椭球各轴衡量 $x$ 偏离中心多少个标准差；</li><li>中心处 $\alpha_k(\boldsymbol{\mu}_k) = 1$，越远越趋近 0；</li><li>该核<strong>没有归一化系数</strong>（不是概率密度），因此直接当"覆盖度 / 占据支持度"用，取值落在 $(0, 1]$。</li></ul>
+<p><strong>多颗高斯合成占据（概率排除）</strong>：</p>
+<div class="equation">$$\alpha(x) = 1 - \prod_{G_k \in \mathcal{H}(x)}\left(1 - \alpha_k(x)\right) \qquad (7)$$</div>
+<ul><li>$\alpha_k(x)$：第 $k$ 颗邻居高斯对 $x$ 的支撑度（式 6）；</li><li>$(1 - \alpha_k(x))$：第 $k$ 颗高斯"没覆盖到 $x$"的概率；</li><li>连乘 $\prod$：所有邻居都没覆盖到，$x$ 才是空的；</li><li>$1 - \prod(\cdot)$：只要有一颗高斯覆盖得比较实（$\alpha_k \to 1$），$\alpha(x) \to 1$。</li></ul>
+<p>这里用的是<strong>概率排除（probabilistic exclusion，也称 noisy-OR）</strong>：求和会超过 1 无法当概率，取最大会丢掉多颗高斯叠加的累积效应；noisy-OR 把每颗高斯当成一次独立的"覆盖证据"，既保证 $\alpha(x) \in [0, 1]$，又能自然累积多个邻居的支持。</p>
+<p><strong>语义传播</strong>。先算局部高斯混合模型下的后验责任：</p>
+<div class="equation">$$p(G_k \mid x) = \frac{p(x \mid G_k)\,\pi_k}{\sum_{G_j \in \mathcal{H}(x)} p(x \mid G_j)\,\pi_j} \qquad (8)$$</div>
+<ul><li>$p(x \mid G_k) = \mathcal{N}(x; \boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k)$：第 $k$ 颗高斯的归一化概率密度在 $x$ 处的取值；</li><li>$\pi_k$：混合权重，论文取 $\pi_k = o_k$（不透明度）——越不透明的高斯话语权越大；</li><li>$p(G_k \mid x)$：体素 $x$ 由第 $k$ 颗高斯"负责"的概率，对所有邻居求和为 1。</li></ul>
+<p>再按后验责任对邻居特征加权平均并 L2 归一化：</p>
+<div class="equation">$$\mathbf{f}(x) = \sum_{G_k \in \mathcal{H}(x)} p(G_k \mid x)\,\mathbf{f}_k,\qquad \hat{\mathbf{f}}(x) = \frac{\mathbf{f}(x)}{\left\|\mathbf{f}(x)\right\|_2} \qquad (9)$$</div>
+<ul><li>$\mathbf{f}_k$：第 $k$ 颗高斯从 Layer 3 挂上的语言对齐特征；</li><li>式 (9) 前半得到该体素的语义向量 $\mathbf{f}(x)$，后半做 L2 归一化，把向量放到单位球面上，便于下一步用内积当余弦相似度。</li></ul>
+<p><strong>开放词汇打分</strong>。给定查询类别集合 $\mathcal{C}$，用文本编码器得到文本嵌入 $\{\mathbf{t}_c\}_{c \in \mathcal{C}}$，计算体素–文本相似度：</p>
+<div class="equation">$$\hat{\mathbf{t}}_c = \frac{\mathbf{t}_c}{\left\|\mathbf{t}_c\right\|_2},\qquad s(x, c) = \hat{\mathbf{f}}(x)^{\mathsf{T}}\,\hat{\mathbf{t}}_c \qquad (10)$$</div>
+<ul><li>$\mathbf{t}_c$、$\hat{\mathbf{t}}_c$：类别 $c$ 的文本嵌入及其归一化版本；</li><li>$\hat{\mathbf{f}}(x)$：式 (9) 归一化后的体素语言嵌入；</li><li>两者都是单位向量，内积 $s(x, c)$ 就是余弦相似度；</li><li>系统输出 $\alpha(x)$ 作为体素占据概率、$s(x, c)$ 作为开放词汇语义分数；实践中<strong>只在占据体素上报告语义</strong>；</li><li>换一组文本 $\mathcal{C}$ 就能查新类别，不需要重新训练或重建——这就是"开放词汇"的落点。</li></ul>
+<p><strong>与 GaussianFormer2 的差别</strong>。GaussianFormer2 是闭集：每颗高斯聚合"逐类概率"，输出固定类别的占据；FreeOcc 把这一步换成"语言特征传播 + 文本余弦打分"，输出的是可被任意文本查询的语言嵌入占据图。需要留意的一个口径问题：式 (6) 用的是未归一化的 $\exp$ 核（中心为 1），式 (8) 用的是带归一化系数的概率密度 $\mathcal{N}$——两者大小不同的高斯权重关系并不相同，论文没有解释是否刻意为之；邻域 $\mathcal{H}(x)$ 的取法与占据阈值也未报告。</p>
+<h3 id="h3-3-6">3.6 在线推理流程与实现要点</h3>
+<p>按论文 Sec. IV-A 至 IV-D 的描述顺序，一帧图像进入后系统依次执行：</p>
+<ol><li><strong>Layer 1 更新</strong>：新帧 $I_t$（或 $(I_t, D_t)$）进入，DROID-SLAM 更新相机位姿 $T_t$ 与点集 $P_t$；</li><li><strong>Layer 2 初始化</strong>：对 SLAM 给出的新 3D 点，按 G-ini 沿该像素的射线方向初始化各向异性高斯（式 4）；</li><li><strong>Layer 2 优化</strong>：在式 (5) 下优化高斯参数（RGB + $\beta\cdot$ 深度 的渲染损失），高斯中心固定为 SLAM 点（GAGU）；</li><li><strong>Layer 3 挂语义</strong>：开放词汇分割模型对 $I_t$ 输出逐像素嵌入 $\mathbf{z}_t(u)$，用 SLAM 深度抬到 3D，挂到对应高斯上，得到每颗高斯的 $\mathbf{f}_i$；</li><li><strong>Layer 4 投影</strong>：对体素网格中的位置 $x$ 做邻域检索 $\mathcal{H}(x)$，由式 (7) 得占据概率 $\alpha(x)$、式 (9) 得语言嵌入 $\hat{\mathbf{f}}(x)$；</li><li><strong>查询</strong>：文本 prompt 经文本编码器得 $\mathbf{t}_c$，按式 (10) 余弦打分 $s(x, c)$，在占据体素上定位目标。</li></ol>
+<p><strong>实现要点与未披露项</strong>。论文给出了默认设置的运行速度：表 VI 中单目默认设置 <strong>25.30 FPS</strong>（EmbodiedOcc-ScanNet），表 V 中 ReplicaOcc 与 EmbodiedOcc-ScanNet 平均 <strong>25.3 FPS</strong>（单目）/ <strong>24.6 FPS</strong>（RGB-D）；测试硬件为 Intel Core i9-14900KF 与单张 NVIDIA GeForce RTX 5090（附录）。但以下实现细节论文没有交代：新高斯何时、以什么密度插入（是否每个 SLAM 点一颗）；式 (4) 的 $s_\perp$、$\gamma$ 数值；除中心外哪些参数参与优化、优化步数与学习率；是否沿用原版 3DGS 的致密化/分裂/剪枝；SLAM 全局 BA 更新点坐标后已固定的高斯中心如何重新锚定；同一颗高斯被多帧观测时语言特征的融合规则；邻域 $\mathcal{H}(x)$ 的取法与占据阈值；以及 FPS 是否包含开放词汇分割与文本查询的开销。这些空缺直接影响复现难度，将在第 6 章展开。</p>
+<hr>
+<h2 id="h2-4">📊 实验与结果</h2>
+<h3 id="h3-4-1">实验设置</h3>
+<p><strong>数据集</strong>。论文在三个数据集上评测：<strong>EmbodiedOcc-ScanNet</strong>（主评测，11 个语义类别）、<strong>ReplicaOcc</strong>（作者新提出的 test-only 基准：8 个 Replica 场景、每场景 44 个类别、0.08 m 体素、全局占据栅格）、<strong>EmbodiedOcc-ScanNet-mini</strong>。由于 Occ-ScanNet 每个场景只截取 100 帧，不满足 SLAM 的序列要求，对应场景的 SLAM 输入改用原始 ScanNet 的单目或 RGB-D 序列。ReplicaOcc 由 Replica-SLAM 序列构建：深度截断到 10 m，按 $s_{\mathrm{pix}}=4$ 像素步长反投影、$v=0.08$ m 体素量化、多数投票定标签，再按 $s_{\mathrm{frm}}=2$ 帧步长融合深度视锥约束计算可观测性掩码（未知区域标签 255，可观测但无标签视为空闲 0）。</p>
+<p><strong>指标与对齐</strong>。指标为全局占据的 <strong>IoU</strong>（几何）与 <strong>mIoU</strong>（语义，按类别平均），遵循 EmbodiedOcc 评测协议；全监督方法只在 11 类上训练，因此 ReplicaOcc 上的 mIoU 只在 8 个共有类别上计算。评测前用 GT 位姿做 Umeyama 对齐（见 3.2 节），只解决全局规范自由度。</p>
+<p><strong>基线与协议</strong>。全监督方法（EmbodiedOcc、EmbodiedOcc++、RoboOcc 等）的数字直接取自原论文；为公平对比，作者自行适配了两个自监督方法 <strong>GaussianOcc</strong> 与 <strong>GaussTR</strong>（原为单目逐帧方法，用 GT 位姿把逐帧高斯预测融合到全局坐标系，再用标准高斯到占据转换得到体素占据图）。3DGS-SLAM 骨干对比（表 IV）中，所有方法的高斯地图都经相同对齐流程并转成占据体，以保证公平。</p>
+<p><strong>研究问题</strong>。Q1：免训练方法能否泛化到未见数据集（Sec. V-C）；Q2：高斯更新策略相对知名 3DGS-SLAM 系统是否有优势（Sec. V-D）；Q3：能否支持在线语言查询（Sec. V-E）。</p>
+<h3 id="h3-4-2">主结果：EmbodiedOcc-ScanNet（表 II）</h3>
+<div class="table-wrap"><table><thead><tr><th>方法</th><th>类型</th><th>几何监督</th><th>语义监督</th><th>IoU</th><th>ceiling</th><th>floor</th><th>wall</th><th>window</th><th>chair</th><th>bed</th><th>sofa</th><th>table</th><th>tvs</th><th>furniture</th><th>objects</th><th>mIoU</th></tr></thead><tbody><tr><td>TPVFormer [22]</td><td>全监督</td><td>Occupancy</td><td>有</td><td>35.88</td><td>1.62</td><td>30.54</td><td>12.03</td><td>13.22</td><td>35.47</td><td>51.39</td><td>49.79</td><td>25.63</td><td>3.6</td><td>43.15</td><td>16.23</td><td>25.70</td></tr><tr><td>SurroundOcc [73]</td><td>全监督</td><td>Occupancy</td><td>有</td><td>37.04</td><td>12.7</td><td>31.8</td><td>22.5</td><td>22</td><td>29.9</td><td>44.7</td><td>36.5</td><td>24.6</td><td>11.5</td><td>34.4</td><td>18.2</td><td>26.27</td></tr><tr><td>GaussianFormer [24]</td><td>全监督</td><td>Occupancy</td><td>有</td><td>38.02</td><td>17</td><td>33.6</td><td>21.5</td><td>21.7</td><td>29.4</td><td>47.8</td><td>37.1</td><td>24.3</td><td>15.5</td><td>36.2</td><td>16.8</td><td>27.36</td></tr><tr><td>EmbodiedOcc [74]</td><td>全监督</td><td>Occupancy</td><td>有</td><td>51.52</td><td>22.7</td><td>44.6</td><td>37.4</td><td>38</td><td>50.1</td><td>56.7</td><td>59.7</td><td>35.4</td><td>38.4</td><td>52</td><td>32.9</td><td>42.53</td></tr><tr><td>EmbodiedOcc++ [72]</td><td>全监督</td><td>Occupancy</td><td>有</td><td>52.22</td><td>27.9</td><td>43.9</td><td>38.7</td><td>40.6</td><td>49</td><td>57.9</td><td>59.2</td><td>36.8</td><td>37.8</td><td>53.5</td><td>34.1</td><td>43.60</td></tr><tr><td>RoboOcc [81]</td><td>全监督</td><td>Occupancy</td><td>有</td><td>53.32</td><td>21.94</td><td>44.57</td><td>39.54</td><td>38.48</td><td>51.28</td><td>57.04</td><td>63.09</td><td>36.7</td><td>43.05</td><td>54.42</td><td>34.38</td><td>44.05</td></tr><tr><td>GaussianOcc [14]</td><td>自监督</td><td>Poses</td><td>无</td><td>10.17</td><td>3.81</td><td>5.09</td><td>2.53</td><td>2.56</td><td>3.84</td><td>10.26</td><td>9.9</td><td>5.37</td><td>0.50</td><td>2.33</td><td>1.19</td><td>4.34</td></tr><tr><td>GaussTR [27]</td><td>自监督</td><td>Poses</td><td>无</td><td>15.63</td><td>1.20</td><td>7.78</td><td>4.29</td><td>2.67</td><td>4.52</td><td>11.27</td><td>10.95</td><td>5.31</td><td>0.90</td><td>4.21</td><td>1.34</td><td>4.95</td></tr><tr><td><strong>Ours (mono)</strong></td><td><strong>免训练</strong></td><td><strong>无</strong></td><td><strong>无</strong></td><td><strong>31.29</strong></td><td>3.16</td><td>23.49</td><td>16.14</td><td>13.11</td><td>19.66</td><td>21.64</td><td>23.43</td><td>13.76</td><td>4.01</td><td>8.04</td><td>5.98</td><td><strong>13.86</strong></td></tr><tr><td><strong>Ours (rgbd)</strong></td><td><strong>免训练</strong></td><td><strong>无</strong></td><td><strong>无</strong></td><td><strong>34.40</strong></td><td>6.56</td><td>26.46</td><td>21.69</td><td>15.15</td><td>21.02</td><td>22.09</td><td>23.61</td><td>15.87</td><td>7.48</td><td>8.28</td><td>6.00</td><td><strong>15.84</strong></td></tr></tbody></table></div>
+<p><strong>解读</strong>。在"零标注、零真值位姿"的设定下，FreeOcc 单目 IoU/mIoU 为 <strong>31.29/13.86</strong>、RGB-D 为 <strong>34.40/15.84</strong>。相对自监督最好的 GaussTR（15.63/4.95），单目是 <strong>2.00 倍 / 2.80 倍</strong>、RGB-D 是 <strong>2.20 倍 / 3.20 倍</strong>，支撑了摘要的"超过 2 倍"；相对 GaussianOcc（10.17/4.34）则分别为约 3.1 倍与 3.2 倍（mIoU）。但要说清两点：其一，单目 IoU 31.29/15.63 恰好是 <strong>2.00 倍</strong>，"超过 2 倍"在 IoU 这一项上并不宽裕；其二，与全监督最好的 RoboOcc（53.32/44.05）相比差距仍大，尤其 mIoU 只有其约三分之一。按类别看，FreeOcc 在 floor（23.49/26.46）、sofa（23.43/23.61）等大尺度类别上得分较高，而在 tvs（4.01/7.48）、objects（5.98/6.00）等小尺度或语义模糊类别上接近为零——这与固定 0.08 m 体素、开放词汇与 11 类标签口径不匹配都有关。</p>
+<h3 id="h3-4-3">零样本泛化：ReplicaOcc（表 III）</h3>
+<div class="table-wrap"><table><thead><tr><th>方法</th><th>类型</th><th>几何监督</th><th>语义监督</th><th>IoU</th><th>ceiling</th><th>floor</th><th>wall</th><th>window</th><th>chair</th><th>bed</th><th>sofa</th><th>table</th><th>mIoU</th></tr></thead><tbody><tr><td>EmbodiedOcc [74]</td><td>全监督</td><td>Occupancy</td><td>有</td><td>22.91</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.01</td><td>0.00</td><td>0.00</td><td>0.01</td><td>0.01</td><td>0.00</td></tr><tr><td>GaussianOcc [14]</td><td>自监督</td><td>Poses</td><td>无</td><td>8.71</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td></tr><tr><td>GaussTR [27]</td><td>自监督</td><td>Poses</td><td>无</td><td>15.01</td><td>0.00</td><td>0.00</td><td>0.10</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.01</td></tr><tr><td><strong>Ours (mono)</strong></td><td><strong>免训练</strong></td><td><strong>无</strong></td><td><strong>无</strong></td><td><strong>46.81</strong></td><td>19.38</td><td>8.88</td><td>38.23</td><td>0.21</td><td>15.11</td><td>12.14</td><td>25.07</td><td>16.46</td><td><strong>16.93</strong></td></tr><tr><td><strong>Ours (rgbd)</strong></td><td><strong>免训练</strong></td><td><strong>无</strong></td><td><strong>无</strong></td><td><strong>55.65</strong></td><td>17.80</td><td>8.60</td><td>44.33</td><td>0.02</td><td>20.76</td><td>16.31</td><td>34.90</td><td>24.48</td><td><strong>20.90</strong></td></tr></tbody></table></div>
+<p><strong>解读</strong>。不做任何微调或测试时适配，直接迁移到 ReplicaOcc：FreeOcc 单目 <strong>46.81/16.93</strong>、RGB-D <strong>55.65/20.90</strong>；而全监督 EmbodiedOcc 的 IoU 只有 22.91、mIoU 为 <strong>0.00</strong>，GaussianOcc 8.71/0.00，GaussTR 15.01/0.01。作者把学习方法的"预测崩塌"归因于两个域差：<strong>外观偏移</strong>（ScanNet 与 Replica 的场景几何与视觉特征差异大）与<strong>相机与尺度偏移</strong>（模型过拟合训练集的内参与度量尺度）。需要指出，表 III 中 FreeOcc 自己的 window 只有 0.21（单目）/ 0.02（RGB-D），接近 0，说明"零样本可用"目前主要由大尺度结构（wall 38.23/44.33、sofa 25.07/34.90、table 16.46/24.48）支撑；作者未解释 window 失效的原因。</p>
+<h3 id="h3-4-4">几何一致性与消融（表 IV、表 V）</h3>
+<p>表 IV 比较 3DGS-SLAM 系统的几何 IoU（所有方法统一对齐并转成占据体）：</p>
+<div class="table-wrap"><table><thead><tr><th>模式</th><th>方法</th><th>Replica</th><th>ScanNet-mini</th><th>平均</th></tr></thead><tbody><tr><td>单目</td><td>Photo-SLAM [21]</td><td>25.03</td><td>15.29</td><td>20.16</td></tr><tr><td>单目</td><td>MonoGS [45]</td><td>29.50</td><td>14.83</td><td>22.17</td></tr><tr><td>单目</td><td>DROID-Splat [18]</td><td>26.27</td><td>18.41</td><td>22.34</td></tr><tr><td>单目</td><td><strong>Ours (mono)</strong></td><td><strong>46.81</strong></td><td><strong>31.87</strong></td><td><strong>39.34</strong></td></tr><tr><td>RGB-D</td><td>SplaTAM [29]</td><td>31.11</td><td>17.91</td><td>24.51</td></tr><tr><td>RGB-D</td><td>GS-ICP [17]</td><td>28.95</td><td>21.22</td><td>25.09</td></tr><tr><td>RGB-D</td><td>Photo-SLAM [21]</td><td>36.97</td><td>16.29</td><td>26.63</td></tr><tr><td>RGB-D</td><td>RTG-SLAM [52]</td><td>35.84</td><td>18.46</td><td>27.15</td></tr><tr><td>RGB-D</td><td>MonoGS [45]</td><td>38.97</td><td>19.58</td><td>29.28</td></tr><tr><td>RGB-D</td><td>DROID-Splat [18]</td><td>34.48</td><td>24.26</td><td>29.37</td></tr><tr><td>RGB-D</td><td><strong>Ours (rgbd)</strong></td><td><strong>55.65</strong></td><td><strong>34.82</strong></td><td><strong>45.24</strong></td></tr></tbody></table></div>
+<p>表 V 在 ReplicaOcc 与 EmbodiedOcc-ScanNet 上做组件消融（GAGU：几何锚定高斯更新；G-ini：几何感知初始化；"w/o G-ini"表示保留 GAGU、去掉 G-ini）：</p>
+<div class="table-wrap"><table><thead><tr><th>模式</th><th>方法</th><th>IoU</th><th>mIoU</th><th>FPS</th></tr></thead><tbody><tr><td>单目</td><td>w/o GAGU, G-ini</td><td>19.88</td><td>10.53</td><td>10.7</td></tr><tr><td>单目</td><td>w/o G-ini</td><td>31.20</td><td>12.06</td><td>26.8</td></tr><tr><td>单目</td><td><strong>Ours</strong></td><td><strong>39.05</strong></td><td><strong>15.40</strong></td><td>25.3</td></tr><tr><td>RGB-D</td><td>w/o GAGU, G-ini</td><td>27.98</td><td>11.20</td><td>8.8</td></tr><tr><td>RGB-D</td><td>w/o G-ini</td><td>40.18</td><td>16.03</td><td>25.0</td></tr><tr><td>RGB-D</td><td><strong>Ours</strong></td><td><strong>45.03</strong></td><td><strong>18.37</strong></td><td>24.6</td></tr></tbody></table></div>
+<p><strong>解读</strong>。表 IV 中 FreeOcc 在两种模式下都取得最高几何 IoU：单目平均 <strong>39.34</strong> 对次优 DROID-Splat 22.34（<strong>+76.1%</strong>），RGB-D <strong>45.24</strong> 对 DROID-Splat 29.37（<strong>+54.0%</strong>）。值得注意的是 DROID-Splat 在单目下平均只排第三（22.34），而 MonoGS 在单目下为 22.17、RGB-D 下为 29.28，说明"换成更强 3DGS-SLAM"并不能解决几何歧义，关键仍是 GAGU/G-ini 两条约束。表 V 中 GAGU 单独贡献了单目 +11.32 IoU（19.88 → 31.20）并把 FPS 从 10.7 提到 26.8；G-ini 再加 +7.85 IoU（31.20 → 39.05），FPS 略降到 25.3。论文把 GAGU 的效率收益解释为"加速更新"，但未给出机制说明（例如是否因为高斯数量更少、优化迭代更少）。另需注意正文称只加 GAGU 后"效率提升 1.5× 和 2.8×"，按表 V 实数单目 10.7 → 26.8 实为约 <strong>2.5 倍</strong>，RGB-D 8.8 → 25.0 约 2.84 倍——单目的"1.5×"疑为笔误或口径不同。</p>
+<h3 id="h3-4-5">定性结果（Fig. 3、Fig. 4）</h3>
+<figure><img src="assets/fig3.png" alt="定性占据预测结果" style="width:78%"><figcaption>图：<strong>Fig. 3｜定性占据预测结果。</strong>（A）在 "scene0470" 与 "room2" 上与基于学习的占据预测方法的对比（Ground Truth / FreeOcc / EmbodiedOcc / GaussTR）。（B）在 "scene0006" 与 "office0" 上几何精度最高的两种 3DGS-SLAM 方法的结果（Ground Truth / FreeOcc / DROID-Splat / MonoGS）。</figcaption></figure>
+<p>Fig. 3(A) 中，监督与自监督方法在 ReplicaOcc 场景上输出不完整甚至接近空白的占据图（GaussTR 退化成近乎单色的层状堆叠，EmbodiedOcc 在 room2 上出现大量彩色噪声块），FreeOcc 则保持连贯的几何结构与有意义的语义分区。Fig. 3(B) 中，FreeOcc 与 DROID-Splat、MonoGS 使用相近的 SLAM 骨干，但后两者在物体边界与薄结构处出现明显空洞（MonoGS 在两张场景里都有大块缺失），FreeOcc 的占据更完整、空间更一致——这是 GAGU 把几何锚回 SLAM 点的直观体现。</p>
+<figure><img src="assets/fig4.png" alt="开放词汇查询结果" style="width:95%"><figcaption>图：<strong>Fig. 4｜ReplicaOcc 上的开放词汇查询结果。</strong> 展示针对不同输入词汇（"Basket" 篮子、"Clock" 时钟、"Indoor-planet" 室内植物、"Picture" 画）的语义占据检索结果。</figcaption></figure>
+<p>Fig. 4 给出四类有挑战性的查询：小物体（"basket"、"clock"）、低光环境（"indoor-planet"）与语义歧义类别（"picture"）。系统在占据图中高亮出对应区域（箭头指向彩色体素），说明开放词汇检索是在 3D 占据图上完成的，而不是逐帧 2D 分割。需要注意这只是定性展示，论文没有给出逐类检索的定量指标（如召回率或 AP）。</p>
+<h3 id="h3-4-6">补充实验：组件替换、差距分析与开放词汇 Top-K（附录表 VI–VIII）</h3>
+<p><strong>组件替换（表 VI，单目，EmbodiedOcc-ScanNet）</strong>：</p>
+<div class="table-wrap"><table><thead><tr><th>方法</th><th>IoU</th><th>mIoU</th><th>FPS</th></tr></thead><tbody><tr><td>默认设置 Ours (mono)</td><td>31.29</td><td>13.86</td><td>25.30</td></tr><tr><td>SLAM 骨干换成 MASt3R-SLAM</td><td>33.80</td><td>15.66</td><td>18.10</td></tr><tr><td>SLAM 骨干换成 VGGT-SLAM</td><td>33.09</td><td>15.90</td><td>45.17</td></tr><tr><td>语义模型换成 SEEM</td><td>31.18</td><td>8.35</td><td>30.26</td></tr><tr><td>语义模型换成 DINOv2</td><td>31.59</td><td>8.18</td><td>24.93</td></tr></tbody></table></div>
+<p>换更强的 SLAM 骨干能同时提升 IoU 与 mIoU（VGGT-SLAM 还达到 45.17 FPS），说明框架可直接受益于更强的几何估计；换语义模型时 IoU 几乎不变而 mIoU 明显下降（13.86 → 8.35/8.18），说明几何占据稳定、语义质量对语义模块更敏感。</p>
+<p><strong>差距分析（表 VII，RGB-D，EmbodiedOcc-ScanNet）</strong>：</p>
+<div class="table-wrap"><table><thead><tr><th>设置</th><th>IoU</th><th>mIoU</th></tr></thead><tbody><tr><td>Ours（默认）</td><td>34.40</td><td>15.84</td></tr><tr><td>GT Pose（用真值位姿替换估计位姿）</td><td>45.06</td><td>21.34</td></tr><tr><td>Closed-set（用闭集分割模型 DVEFormer 替代开放词汇语义）</td><td>34.39</td><td>20.42</td></tr><tr><td>GT Pose + Closed-set</td><td>45.03</td><td>27.39</td></tr></tbody></table></div>
+<p>换成真值位姿后 IoU 提升 10.66（34.40 → 45.06），已达到近年监督方法的水平；换成闭集语义后 IoU 不变而 mIoU 提升 4.58（15.84 → 20.42）；两者叠加 mIoU 达到 27.39。论文据此把与全监督方法的差距主要归因于<strong>位姿精度</strong>与<strong>语义类别口径</strong>；但同时也说明在 sofa、furniture、objects 等类别上，逐类 IoU 仍落后于全监督方法，语义占据监督对固定标签基准的 mIoU 仍有价值。</p>
+<p><strong>开放词汇 Top-K 验证（表 VIII，ReplicaOcc）</strong>：</p>
+<div class="table-wrap"><table><thead><tr><th>指标</th><th>Top-10</th><th>Top-20</th><th>Top-30</th><th>Top-40</th></tr></thead><tbody><tr><td>mIoU</td><td>31.06</td><td>23.02</td><td>16.57</td><td>12.01</td></tr></tbody></table></div>
+<p>按出现频率排序，词表从 Top-10 扩大到 Top-40 时 mIoU 从 31.06 逐步降到 12.01；低频类别多为小物体、部分观测或视觉歧义区域，更难在无任务语义监督下识别。这条曲线也提示：比较开放词汇系统时，固定 8 类或 11 类的 mIoU 会低估开放词表下的真实难度。</p>
+<h3 id="h3-4-7">真实部署与运行效率</h3>
+<p><strong>真实部署（附录 Sec. VIII）</strong>：用 Intel RealSense D435i 在线采集 RGB 与深度（1920×1080，深度按设备系数 $10^{-3}$ 转米），全流程直接在实时传感器流上运行；由于没有真值语义标签，用预训练 <strong>Qwen3-VL</strong> 为每帧生成可见物体类别并跨帧做时序聚合，得到场景级开放词汇语义空间；采集开头加短预热等待自动曝光收敛。作者称这是首个能在真实环境中部署开放词汇占据预测的免训练方案；不过真实场景（Fig. 5 室内外场景、Fig. 6 红黄纸杯实验）只有定性可视化，没有定量指标。</p>
+<p><strong>桌面小物体</strong>：附录指出，标准 0.08 m 体素对桌面小物体（纸杯）不够精细，作者把占据栅格边长降到 <strong>0.005 m</strong> 才得到能区分红、黄纸杯的结果，并把"自适应动态分辨率"列为有前景的研究方向。</p>
+<p><strong>运行效率</strong>：表 VI 默认单目设置 25.30 FPS；表 V 平均 25.3 FPS（单目）/ 24.6 FPS（RGB-D）；硬件为 Intel Core i9-14900KF 与单张 RTX 5090。论文没有给出各模块（SLAM、高斯优化、语义分割、投影、文本查询）的耗时拆分，也没有说明 FPS 是否包含语义模型与查询开销。</p>
+<hr>
+<h2 id="h2-5">💡 关键见解</h2>
+<p>以下五条不复述贡献，而是从机制层面给出可迁移、可证伪的判断。</p>
+<ol><li><strong>几何一致性应靠外生锚点做硬约束，而不是渲染损失的软约束。</strong> <strong>主张</strong>：在混合式 3D 建图中，渲染监督只能约束沿射线的一阶矩，无法唯一确定高斯几何；把最可信模块（SLAM）的输出当作硬约束，比联合软优化更稳。<strong>机制</strong>：式 (3) 的欠定性使式 (2) 的解落在一片参数流形上；式 (5) 的中心固定 $\boldsymbol{\mu}_t = P_t$ 切断了渲染损失对几何中心的梯度，只留下形状与外观的自由度。<strong>证据</strong>：表 IV 平均几何 IoU 39.34（单目）/ 45.24（RGB-D），比次优 DROID-Splat 高 76.1% / 54.0%；表 V 去掉 GAGU 与 G-ini 后单目从 39.05/15.40 掉到 19.88/10.53。<strong>边界</strong>：只锚住中心，尺度与旋转仍由渲染损失优化；位姿误差会直接传导（表 VII 换真值位姿 IoU 34.40 → 45.06）。<strong>启示</strong>：多模块系统中，应识别"最可信的几何来源"并用硬约束传递，而不是把所有变量丢进同一个损失里。</li></ol>
+<ol><li><strong>开放词汇系统的瓶颈在"类别口径"，而不是"识别能力"。</strong> <strong>主张</strong>：闭集基准上的低 mIoU 不能直接解读为语义能力差，很多失分来自类别体系与标注口径不匹配。<strong>机制</strong>：真值标签受 11 类标注体系约束，会把视觉上清晰的 window、chair 并入 wall、floor（Fig. 1 右）；FreeOcc 按语言嵌入的相似度输出，与固定类别对不上；表 VII 用闭集模型替换开放词汇语义后 mIoU 从 15.84 升到 20.42，而 IoU 不变。<strong>证据</strong>：ReplicaOcc 上全监督 EmbodiedOcc mIoU 为 0.00（表 III）；开放词表从 Top-10 扩到 Top-40，mIoU 从 31.06 降到 12.01（表 VIII）。<strong>边界</strong>：在固定类别基准上开放词汇天然吃亏；在需要精确类别名的应用里仍需闭集模型或类别映射。<strong>启示</strong>：评估开放词汇系统应采用开放词表协议（如 Top-K mIoU）并同时报告"类别口径对齐"的对照结果。</li></ol>
+<ol><li><strong>免训练系统的精度上限由最弱的外部件决定，且误差单向传播。</strong> <strong>主张</strong>：FreeOcc 没有任务训练，但把 SLAM、VLM 的误差原样继承，且没有反哺通道。<strong>机制</strong>：位姿 → 高斯中心 → 占据体素；语义嵌入 → 体素语义；两条链路都是单向的，地图不回过来修正 SLAM 或 VLM。<strong>证据</strong>：表 VII 换真值位姿 IoU 34.40 → 45.06、mIoU 15.84 → 21.34；表 VI 换更强 SLAM 骨干（MASt3R-SLAM 33.80/15.66、VGGT-SLAM 33.09/15.90）都高于默认 DROID-SLAM 的 31.29/13.86。<strong>边界</strong>：SLAM 漂移、数据关联错误、VLM 时序不一致（作者自述）都会直接劣化地图；单目模式输出只到 Sim(3) 尺度。<strong>启示</strong>：免训练系统的竞争力取决于外部件的质量与替换成本，应把接口做成可插拔——本文已验证这一点。</li></ol>
+<ol><li><strong>"免训练"的零样本优势来自"没有可过拟合的任务参数"，而不是更强的表征。</strong> <strong>主张</strong>：学习型方法在 ReplicaOcc 上崩塌（mIoU 0.00）源于对训练集外观、内参与度量尺度的过拟合；FreeOcc 没有任务参数，因而不存在这类过拟合。<strong>机制</strong>：作者归因于两个域差——外观偏移（ScanNet 与 Replica 的视觉与几何差异）与相机/尺度偏移（对训练集内参和度量尺度过拟合）。<strong>证据</strong>：表 III 中 EmbodiedOcc 22.91/0.00、GaussianOcc 8.71/0.00、GaussTR 15.01/0.01，而 FreeOcc 单目 46.81/16.93、RGB-D 55.65/20.90。<strong>边界</strong>：免训练系统仍受预训练模型自身训练分布的影响（DROID-SLAM 的光流网络、CLIP、开放词汇分割模型都在各自数据集上训练过）；表 III 中 FreeOcc 的 window 仅 0.21/0.02，说明"零样本"并非全类别成立。<strong>启示</strong>：零样本泛化的评估要区分"任务训练"与"基础模型训练"的分布偏移，并逐类报告。</li></ol>
+<ol><li><strong>概率化的"高斯→占据"投影是连续表示与离散栅格之间可查询、可增量的转换器。</strong> <strong>主张</strong>：noisy-OR + 混合后验 + 余弦打分是让高斯地图变成"可查询占据图"的关键，而把几何占据与语义查询解耦为两个概率量（$\alpha$ 与 $\hat{\mathbf{f}}$）便于独立校准。<strong>机制</strong>：式 (6)–(7) 把每颗高斯的空间支撑按概率排除合成占据概率；式 (8)–(9) 用高斯混合后验责任把语言特征传播到体素；式 (10) 用文本余弦相似度做任意词查询。<strong>证据</strong>：Fig. 4 在 ReplicaOcc 上对小物体（basket、clock）、低光（indoor-planet）与歧义类别（picture）的检索；表 VIII 的 Top-K mIoU 曲线。<strong>边界</strong>：式 (6) 的未归一化核与式 (8) 的归一化密度口径不同；邻域 $\mathcal{H}(x)$ 的取法与占据阈值未报告；0.08 m 体素对桌面小物体不够（纸杯需 0.005 m）。<strong>启示</strong>：表示转换层应显式分离"几何占据"与"语义检索"两个概率量，并公开邻域与阈值，才能跨场景迁移与校准。</li></ol>
+<h2 id="h2-6">🔍 局限性与未来工作</h2>
+<h3 id="h3-6-1">假设层</h3>
+<ol><li><strong>SLAM 位姿与点云质量假设。</strong> 触发条件：长程运行累积漂移、数据关联错误或单目尺度漂移。失效机制：高斯中心锚在 SLAM 点上（式 5），位姿误差会原样进入高斯中心与体素坐标，整张地图随之偏移；系统没有任何从地图回到位姿的反哺通道。影响范围：全部几何与语义指标——表 VII 显示换成真值位姿后 IoU 34.40 → 45.06、mIoU 15.84 → 21.34。缓解路径：把占据表示里的几何/语义线索加入 SLAM 因子图（作者在局限中提出，本文未实现）。</li><li><strong>静态场景、深度可用性与传感器边界。</strong> 触发条件：动态物体、透明/反光表面、远距离稀疏深度（ReplicaOcc 构建时深度截断到 10 m）。失效机制：SLAM 深度估计错误会同时污染高斯初始化（G-ini 沿射线拉长）、语义抬升与投影的邻域检索。影响范围：论文未报告动态场景、反光表面或深度噪声下的任何定量结果，也未评估 RGB-D 深度缺失区域；单目模式无绝对尺度，评测需借助 GT 位姿对齐。</li><li><strong>视觉语言模型的时序一致性与文本空间假设。</strong> 触发条件：高共视的连续帧之间 VLM 语义预测跳变（作者自述）；或目标概念不在 CLIP 文本编码器的语义覆盖范围内。失效机制：逐帧特征被挂到同一颗高斯上时引入噪声；闭集文本空间限制细粒度与同义查询。影响范围：语义占据的 mIoU 与 Top-K 检索——表 VI 中换语义模型 mIoU 从 13.86 降到 8.35/8.18，说明语义质量高度依赖外部模型。</li></ol>
+<h3 id="h3-6-2">方法层</h3>
+<ol><li><strong>GAGU 只锚中心、不锚形状，关键超参未披露。</strong> 触发条件：渲染损失为了拟合外观而把椭球尺度/旋转调到与真实表面不符。失效机制：式 (5) 只固定 $\boldsymbol{\mu}_t = P_t$，决定占据支撑 $\alpha(x)$ 的协方差 $\boldsymbol{\Sigma}_k$ 仍由渲染损失自由优化；式 (4) 的 $s_\perp$、$\gamma$ 与优化步数、学习率均未给出（论文未报告）。影响范围：占据范围的精度与跨场景阈值可迁移性。缓解路径：在式 (5) 中加入尺度/朝向约束，做"只锚中心 vs 锚中心 + 形状"的对照消融。</li><li><strong>建图与投影的实现细节缺失。</strong> 触发条件：复现或迁移到新传感器/新场景。失效机制：新高斯何时插入、以什么密度插入（是否每个 SLAM 点一颗）、是否沿用 3DGS 的致密化/分裂/剪枝、SLAM 全局 BA 更新点坐标后已固定的高斯中心如何重新锚定、同一颗高斯被多帧观测时语言特征如何融合（覆盖/平均/加权）、邻域 $\mathcal{H}(x)$ 的取法（半径或 k 近邻）与占据阈值、式 (6) 未归一化核与式 (8) 归一化密度的口径差异——论文均未说明。影响范围：高斯总数、内存与精度的权衡无法复核，复现结果可能显著偏离。</li></ol>
+<h3 id="h3-6-3">证据层</h3>
+<ol><li><strong>基线适配与协议差异，缺统计显著性。</strong> 触发条件：把表 II/III 的倍数当作"同协议对比"。失效机制：自监督基线 GaussianOcc、GaussTR 是作者自行适配到具身序列的（用 GT 位姿融合逐帧预测，再做 GaussianFormer2 转换），全监督数字直接取自原论文；FreeOcc 的 SLAM 输入是原始 ScanNet 完整序列，而 Occ-ScanNet 场景只截 100 帧；单目 IoU 31.29/15.63 恰为 2.00 倍，"超过 2 倍"并不宽裕；所有结果只报单次数值，无均值±方差或显著性检验（论文未报告）。影响范围：表 II、III 的排名与倍数需谨慎引用；表 III 的 mIoU 只在 8 个共有类别上计算，跨表不可直接比较。</li></ol>
+<h3 id="h3-6-4">系统层</h3>
+<ol><li><strong>实时性口径不透明，小物体与真实部署缺定量。</strong> 触发条件：部署到真实机器人或精细操作任务。失效机制：25.30 FPS（默认单目）与 25.3/24.6 FPS（平均）未说明是否包含开放词汇分割与文本查询开销，也没有各模块耗时拆分（硬件 i9-14900KF + RTX 5090）；标准 0.08 m 体素对桌面纸杯不够，需降到 0.005 m 才有好结果；真实部署（Fig. 5、Fig. 6）只有定性展示，类别来源是 Qwen3-VL 逐帧生成 + 时序聚合，与基准用的分割模型不是同一套。影响范围：真实机器人闭环的延迟预算与内存占用无法评估。</li></ol>
+<h3 id="h3-6-5">未来方向（与上述局限对应，需可检验）</h3>
+<ul><li>针对 1、3：把占据表示中的几何与语义线索加入 SLAM 因子图，在 ScanNet 与 ReplicaOcc 上报告 ATE 与 IoU/mIoU 的联合曲线，并与冻结 SLAM 的版本对照；</li><li>针对 3、5：比较"覆盖 / 平均 / 置信度加权"三种语义特征融合与帧间一致性过滤，在 ReplicaOcc 上报告 mIoU、Top-K mIoU 与 VLM 帧间一致率；</li><li>针对 4：在式 (5) 中加入尺度或射线对齐约束，做"只锚中心 / 锚中心 + 形状"的消融，报告 IoU 与 $\boldsymbol{\Sigma}_k$ 主轴偏差；</li><li>针对 7：在桌面小物体场景对比 0.08 / 0.02 / 0.005 m 体素的 IoU、内存与 FPS 曲线，提出按深度或物体尺度的自适应分辨率；</li><li>针对 6：公开评测脚本与三次运行的均值±方差，并增加真实场景（如新 ScanNet 场景、TUM RGB-D）的定量评测与显著性检验；</li><li>针对 5：公开 $\gamma$、$s_\perp$、优化步数、$\mathcal{H}(x)$ 取法、占据阈值、插入与剪枝策略及代码仓库，提供可复现配置。</li></ul>
+<h2 id="h2-7">📚 相关工作对比</h2>
+<p>比较轴取五个维度：<strong>(i) 监督与位姿依赖</strong>（训练与推理分别需要什么）、<strong>(ii) 地图表征与几何来源</strong>、<strong>(iii) 语义来源与开放词汇能力</strong>、<strong>(iv) 在线增量与全局一致性</strong>、<strong>(v) 评测协议与证据强度</strong>。</p>
+<div class="table-wrap"><table><thead><tr><th>方法</th><th>问题设定与假设</th><th>核心机制</th><th>相对本文的差异</th><th>证据强度与可比性</th></tr></thead><tbody><tr><td>TPVFormer / SurroundOcc / GaussianFormer</td><td>全监督 3D 占据预测；需体素级标注与真值位姿</td><td>2D 视觉特征升维到体素或高斯，闭集分类</td><td>需 O,S,P,D,R 训练；闭集语义；无在线增量</td><td>表 II 直接取原论文数字，同基准可比</td></tr><tr><td>EmbodiedOcc / EmbodiedOcc++ / RoboOcc</td><td>全监督具身占据，11 类闭集，推理需真值位姿</td><td>在线从 RGB 预测语义占据，体素级监督训练</td><td>需体素级标注；跨数据集泛化差（表 III mIoU 0.00）</td><td>表 II/III 直接对比；训练设定不同</td></tr><tr><td>GaussianOcc / GaussTR</td><td>自监督占据，训练与推理都需 GT 位姿</td><td>自监督高斯/Transformer 建图 + VLM 语义</td><td>仍依赖位姿；作者适配到具身序列</td><td>表 II/III 由作者适配后对比，协议不完全对等</td></tr><tr><td>Photo-SLAM / MonoGS / DROID-Splat / SplaTAM / GS-ICP / RTG-SLAM</td><td>3DGS-SLAM：位姿与高斯重建，无占据输出</td><td>渲染监督优化高斯，SLAM 后端负责几何</td><td>渲染与几何解耦，需额外转换才能出占据；无开放词汇</td><td>表 IV 统一对齐与投影协议下比较</td></tr><tr><td><strong>FreeOcc（本文）</strong></td><td>免训练、免标注、免真值位姿；单目或 RGB-D</td><td>四层在线流水线：SLAM → 几何锚定 3DGS → LE-Gaussians → 概率投影</td><td>—</td><td>表 II–V 与附录 VI–VIII；真实部署仅定性</td></tr></tbody></table></div>
+<p><strong>继承关系</strong>。FreeOcc 的四个层几乎没有一层是从零发明的：Layer 1 直接用 DROID-SLAM；Layer 2 沿用标准 3DGS 渲染；Layer 3 沿用语言嵌入高斯（LE-Gaussians）的路线；Layer 4 沿用 GaussianFormer2 的高斯到占据投影范式，只把闭集的逐类概率换成语言特征；语义前端用的是现成开放词汇分割模型与 CLIP 文本编码器。本文真正新增的技术内容集中在 Layer 2 的几何歧义诊断与 GAGU/G-ini 两条约束，以及把这些模块组织成在线系统的工程方案和 ReplicaOcc 基准。</p>
+<p><strong>真正的位移</strong>。与全监督/自监督占据预测相比，位移不在"更强的表征"，而在<strong>问题设定</strong>：把"训练一个占据预测器"换成"组织现成模块 + 用硬约束传递几何 + 用语言特征替代类别概率"，从而在无任务训练、无标注、无真值位姿的条件下获得零样本能力。与 3DGS-SLAM 相比，位移在于指出"渲染优化与 SLAM 几何解耦"这一结构性缺陷，并用中心锚定把二者重新耦合；表 IV 显示这一改动的几何收益（平均 IoU +76.1% / +54.0%）远大于更换某个 3DGS-SLAM 系统。这属于系统级组合创新 + 单点机制创新，而非新范式。</p>
+<p><strong>可比性警告</strong>。表 II 的全监督数字取自原论文，自监督基线由作者自行适配，二者与 FreeOcc 的训练/输入设定不同；EmbodiedOcc-ScanNet 上 FreeOcc 的 SLAM 输入是原始 ScanNet 完整序列而非 Occ-ScanNet 的 100 帧片段，与监督方法原论文的设定并不完全一致；表 IV 的"统一对齐 + 统一投影"只统一了评估口径，不代表各 3DGS-SLAM 在其原论文最佳配置下的表现；表 III 的 mIoU 只在 8 个共有类别上计算。跨表引用数字时应注明这些前提。</p>
+<h2 id="h2-8">🎓 综合评价</h2>
+<ol><li><strong>问题价值</strong>：具身开放词汇占据预测是真实需求——机器人要在开放环境中导航与交互，既需要显式几何边界，又需要按任意语言查询目标；现有方法依赖昂贵的体素标注与真值位姿，跨环境泛化差。FreeOcc 用"免训练 + 免标注 + 免真值位姿"的路线切中部署痛点，并用 RealSense 真实采集做了初步验证，问题设定有现实必要性。</li><li><strong>技术新颖性</strong>：以组合创新为主。SLAM、3DGS、LE-Gaussians、GaussianFormer2 投影、开放词汇分割都是已有组件；论文真正的新意在于（a）对解耦 3DGS-SLAM 几何歧义的诊断（式 3 的一阶矩论证），（b）GAGU 与 G-ini 两条轻量约束，（c）把这些模块组织成在线四层流水线的系统方案，（d）ReplicaOcc 基准。单项新颖性有限，但"硬约束传递几何"的思路有迁移价值。</li><li><strong>证据强度</strong>：主结果（表 II）、零样本（表 III）、几何对比（表 IV）、消融（表 V）齐全，附录还给了组件替换（表 VI）、差距分析（表 VII）与 Top-K 曲线（表 VIII），证据链较完整。短板在于：自监督基线为作者适配、全监督数字取自原论文，协议不完全对等；无方差与显著性；ReplicaOcc 上 window 等失败类别（0.21/0.02）未分析；真实部署只有定性；表 IV 的几何对比未报告各对比方法的原配置。</li><li><strong>可复现性</strong>：论文未给出代码仓库链接（只有项目主页）；$\gamma$、$s_\perp$、优化步数与学习率、新高斯插入与致密化/剪枝策略、多帧特征融合规则、邻域 $\mathcal{H}(x)$ 与占据阈值均未披露；式 (6) 与式 (8) 的核口径差异未解释。系统依赖 DROID-SLAM、CLIP、开放词汇分割模型与 Qwen3-VL 等多个外部模型，复现门槛与不确定性都偏高。</li><li><strong>影响边界</strong>：适合作为"免训练/低标注在线语义占据"的工程基线与架构参考，尤其适合需要开放词汇查询、无法获得体素标注或真值位姿的场景；不适合要求固定类别高 mIoU 的基准排名（开放词汇在固定类别口径下天然吃亏）、高动态场景、精细小物体占据（需 0.005 m 体素），以及 SLAM 本身不稳定的平台。</li></ol>
+<p><strong>一句话裁决</strong>：系统集成与"硬约束传递几何"的思路价值大于单点算法创新——它给出了免训练开放词汇占据的一条可行工程路线，但关键实现细节未披露、评测协议不完全对等，距离"可复现、可严格比较"的成熟方案还有一步。</p>
+<p><strong>推荐阅读对象</strong>：从事具身感知、开放词汇 3D 场景理解、3DGS-SLAM 与语义占据预测的研究者与工程师；也适合作为"如何把现成基础模型拼成在线系统、并用硬约束控制误差传播"的架构案例。</p>
+<hr>
+<h2 id="h2-9">📎 附录</h2>
+<h3 id="h3-9-1">术语表</h3>
+<div class="table-wrap"><table><thead><tr><th>英文</th><th>中文</th></tr></thead><tbody><tr><td>Embodied Occupancy Prediction</td><td>具身占据预测</td></tr><tr><td>Open-Vocabulary</td><td>开放词汇</td></tr><tr><td>Occupancy Grid / Voxel</td><td>占据栅格 / 体素</td></tr><tr><td>3D Gaussian Splatting (3DGS)</td><td>3D 高斯泼溅</td></tr><tr><td>Language-Embedded Gaussian (LE-Gaussian)</td><td>语言嵌入高斯</td></tr><tr><td>Geometric Ambiguity</td><td>几何歧义</td></tr><tr><td>Geometry-aware Initialization (G-ini)</td><td>几何感知初始化</td></tr><tr><td>Geometrically Anchored Gaussian Updates (GAGU)</td><td>几何锚定高斯更新</td></tr><tr><td>Probabilistic Exclusion (noisy-OR)</td><td>概率排除</td></tr><tr><td>Posterior Responsibility</td><td>后验责任</td></tr><tr><td>Open-Vocabulary Segmentation</td><td>开放词汇分割</td></tr><tr><td>Language-aligned Embedding</td><td>语言对齐嵌入</td></tr><tr><td>Zero-shot Generalization</td><td>零样本泛化</td></tr><tr><td>Sim(3) / SE(3) Alignment (Umeyama)</td><td>相似 / 刚体对齐</td></tr><tr><td>IoU / mIoU</td><td>交并比 / 平均交并比</td></tr><tr><td>FPS</td><td>每秒帧数</td></tr></tbody></table></div>
+<h3 id="h3-9-2">参考资源</h3>
+<ul><li><strong>论文原文</strong>：<a href="https://arxiv.org/abs/2604.28115" target="_blank" rel="noopener">arXiv:2604.28115</a></li><li><strong>项目主页</strong>：https://the-masses.github.io/freeocc-web/</li><li><strong>代码</strong>：论文未提供代码仓库链接</li></ul>
+    </article>
+
+    <footer class="site-footer">
+      由 List_paper 技能生成 · 单文件 HTML · 图片位于 assets/ · 公式由 MathJax 渲染
+    </footer>
+  </div>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var label = document.getElementById("theme-label");
+  function syncLabel() { label.textContent = root.getAttribute("data-theme") === "dark" ? "浅色" : "深色"; }
+  syncLabel();
+  document.getElementById("theme-btn").addEventListener("click", function () {
+    var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try { localStorage.setItem("lp-theme", next); } catch (e) {}
+    syncLabel();
+  });
+  document.getElementById("print-btn").addEventListener("click", function () { window.print(); });
+  document.getElementById("menu-btn").addEventListener("click", function () {
+    document.body.classList.toggle("nav-open");
+  });
+
+  // TOC search
+  var filter = document.getElementById("toc-filter");
+  if (filter) {
+    filter.addEventListener("input", function () {
+      var q = this.value.trim().toLowerCase();
+      document.querySelectorAll("#toc-nav li").forEach(function (li) {
+        li.style.display = !q || li.textContent.toLowerCase().indexOf(q) !== -1 ? "" : "none";
+      });
+    });
+  }
+
+  // reading progress
+  var bar = document.getElementById("progress");
+  function onScroll() {
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    bar.style.width = (h > 0 ? (window.scrollY / h) * 100 : 0) + "%";
+  }
+
+  // scroll spy (position based, robust for fast jumps)
+  var links = Array.prototype.slice.call(document.querySelectorAll("#toc-nav a"));
+  var heads = links
+    .map(function (a) {
+      var id = a.getAttribute("href");
+      return id && id.charAt(0) === "#" ? document.getElementById(id.slice(1)) : null;
+    })
+    .filter(Boolean);
+  var activeId = "";
+  function setActive(id) {
+    if (id === activeId) return;
+    activeId = id;
+    var matched = null;
+    links.forEach(function (a) {
+      var hit = a.getAttribute("href") === "#" + id;
+      a.classList.toggle("active", hit);
+      if (hit) matched = a;
+    });
+    if (matched) {
+      var nav = document.getElementById("toc-nav");
+      var nr = nav.getBoundingClientRect();
+      var ar = matched.getBoundingClientRect();
+      if (ar.top < nr.top + 12) nav.scrollTop += ar.top - nr.top - 12;
+      else if (ar.bottom > nr.bottom - 12) nav.scrollTop += ar.bottom - nr.bottom + 12;
+    }
+  }
+  function spy() {
+    if (!heads.length) return;
+    var line = window.scrollY + 120;
+    var cur = heads[0];
+    heads.forEach(function (h) {
+      if (h.getBoundingClientRect().top + window.scrollY <= line) cur = h;
+    });
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 8) {
+      cur = heads[heads.length - 1];
+    }
+    setActive(cur.id);
+  }
+  function onScrollAll() {
+    onScroll();
+    spy();
+  }
+  document.addEventListener("scroll", onScrollAll, { passive: true });
+  window.addEventListener("resize", spy);
+  spy();
+  onScroll();
+  // fallback for environments that do not dispatch scroll events (embedded views, automation)
+  setInterval(function () {
+    if (!document.hidden) spy();
+  }, 600);
+
+  // close mobile nav on click
+  document.querySelectorAll("#toc-nav a").forEach(function (a) {
+    a.addEventListener("click", function () { document.body.classList.remove("nav-open"); });
+  });
+})();
+</script>
+<script>
+(function () {
+  var f = document.getElementById("paper-filter");
+  if (!f) return;
+  function apply() {
+    var q = f.value.trim().toLowerCase();
+    document.querySelectorAll("#site-nav .nav-item").forEach(function (a) {
+      a.style.display = !q || a.textContent.toLowerCase().indexOf(q) !== -1 ? "" : "none";
+    });
+    document.querySelectorAll("#site-nav .year").forEach(function (y) {
+      var any = Array.prototype.slice.call(y.parentNode.querySelectorAll(".nav-item")).some(function (a) {
+        return a.style.display !== "none";
+      });
+      y.style.display = any ? "" : "none";
+    });
+  }
+  f.addEventListener("input", apply);
+})();
+</script>
+</body>
+</html>

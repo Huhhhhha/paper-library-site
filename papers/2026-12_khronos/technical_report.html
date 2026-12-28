@@ -17,33 +17,11 @@
 <script>
 window.MathJax = {
   tex: { inlineMath: [["$", "$"]], displayMath: [["$$", "$$"]], processEscapes: true },
-  options: { skipHtmlTags: ["script", "noscript", "style", "textarea", "pre", "code"] }
+  options: { skipHtmlTags: ["script", "noscript", "style", "textarea", "pre", "code"] },
+  svg: { fontCache: "global" }
 };
-(function () {
-  var CDN = [
-    "https://registry.npmmirror.com/mathjax/3.2.2/files/es5/tex-mml-chtml.js",
-    "https://cdn.bootcdn.net/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.js",
-    "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"
-  ];
-  function fail() {
-    document.documentElement.classList.add("no-mathjax");
-    var box = document.createElement("div");
-    box.className = "callout warning";
-    box.innerHTML = '<div class="callout-title">公式未能渲染</div><p>MathJax 加载失败（无网络或 CDN 被拦截）。公式源码已保留在页面中，联网刷新后即可正常显示。</p>';
-    var host = document.getElementById("content");
-    if (host) host.insertBefore(box, host.firstChild);
-  }
-  function load(i) {
-    if (i >= CDN.length) { fail(); return; }
-    var s = document.createElement("script");
-    s.src = CDN[i];
-    s.async = true;
-    s.onerror = function () { s.remove(); load(i + 1); };
-    document.head.appendChild(s);
-  }
-  load(0);
-})();
 </script>
+<script defer src="../../assets/mathjax/tex-svg.js"></script>
 <style>
 :root{
   --sidebar-w:300px;
@@ -247,54 +225,37 @@ html.no-mathjax .equation{
   figure img{box-shadow:none}
 }
 </style>
+<style>
+.back-mobile{display:none}
+@media (max-width:760px){.back-mobile{display:inline-flex}}
+.year{margin:16px 10px 6px;font-size:11.5px;letter-spacing:.08em;color:var(--muted);font-weight:700}
+.nav-item{display:block;padding:8px 10px;border-radius:8px;border-left:3px solid transparent;color:var(--fg)}
+.nav-item:hover{background:var(--accent-soft);text-decoration:none}
+.nav-item.active{color:var(--accent);font-weight:600;background:var(--accent-soft);border-left-color:var(--accent)}
+.nav-title{display:block;font-size:13.5px;font-weight:600;line-height:1.5}
+.nav-sub{display:block;font-size:11.5px;color:var(--muted);line-height:1.5}
+.side-foot{padding:12px 20px;border-top:1px solid var(--line);font-size:12px}
+.site-home{display:block;padding:8px 10px;margin-bottom:2px;font-size:13.5px;color:var(--fg);border-radius:8px}
+.site-home:hover{background:var(--accent-soft);text-decoration:none}
+</style>
 </head>
 <body>
 <div id="progress"></div>
 <div class="book">
   <aside class="sidebar" id="sidebar">
     <div class="brand">
-      <div class="brand-kicker">Technical Report</div>
-      <div class="brand-title">论文技术报告：Khronos——动态环境中的统一时空度量-语义 SLAM</div>
-      <div class="brand-sub">技术报告</div>
+      <div class="brand-kicker">PAPER LIBRARY</div>
+      <div class="brand-title"><a href="../../index.html" style="color:inherit;text-decoration:none">论文阅读库</a></div>
+      <div class="brand-sub">Huhhhhha · 已读 4 篇</div>
     </div>
     <div class="toc-search">
-      <input id="toc-filter" type="search" placeholder="筛选章节…" autocomplete="off">
+      <input id="paper-filter" type="search" placeholder="搜索论文…" autocomplete="off">
     </div>
-    <nav class="toc-nav" id="toc-nav">
-<li class="lvl-2"><a href="#h2-1">📋 论文概览</a></li>
-<li class="lvl-2"><a href="#h2-2">🎯 研究背景与动机</a></li>
-<li class="lvl-3"><a href="#h3-2-1">2.1 问题定义</a></li>
-<li class="lvl-3"><a href="#h3-2-2">2.2 现有方法的局限</a></li>
-<li class="lvl-3"><a href="#h3-2-3">2.3 本文的关键思想</a></li>
-<li class="lvl-2"><a href="#h2-3">🔬 方法论</a></li>
-<li class="lvl-3"><a href="#h3-3-1">3.1 整体架构</a></li>
-<li class="lvl-3"><a href="#h3-3-2">3.2 观测模型与估计目标</a></li>
-<li class="lvl-3"><a href="#h3-3-3">3.3 时空局部一致性与片段分解</a></li>
-<li class="lvl-3"><a href="#h3-3-4">3.4 主动窗口：局部估计</a></li>
-<li class="lvl-3"><a href="#h3-3-5">3.5 全局优化：形变图与鲁棒位姿图</a></li>
-<li class="lvl-3"><a href="#h3-3-6">3.6 调和：可形变变化检测</a></li>
-<li class="lvl-2"><a href="#h2-4">📊 实验与结果</a></li>
-<li class="lvl-3"><a href="#h3-4-1">4.1 实验设置</a></li>
-<li class="lvl-3"><a href="#h3-4-2">4.2 主结果：4D 建图与变化检测</a></li>
-<li class="lvl-3"><a href="#h3-4-3">4.3 语义前端与地图信念</a></li>
-<li class="lvl-3"><a href="#h3-4-4">4.4 真实机器人实验</a></li>
-<li class="lvl-3"><a href="#h3-4-5">4.5 运行时间</a></li>
-<li class="lvl-3"><a href="#h3-4-6">4.6 结果小结</a></li>
-<li class="lvl-2"><a href="#h2-5">💡 关键见解</a></li>
-<li class="lvl-2"><a href="#h2-6">🔍 局限性与未来工作</a></li>
-<li class="lvl-3"><a href="#h3-6-1">6.1 分层局限</a></li>
-<li class="lvl-3"><a href="#h3-6-2">6.2 未来工作与可检验协议</a></li>
-<li class="lvl-2"><a href="#h2-7">📚 相关工作对比</a></li>
-<li class="lvl-3"><a href="#h3-7-1">7.1 比较轴</a></li>
-<li class="lvl-3"><a href="#h3-7-2">7.2 方法对比</a></li>
-<li class="lvl-3"><a href="#h3-7-3">7.3 分析</a></li>
-<li class="lvl-2"><a href="#h2-8">🎓 综合评价</a></li>
-<li class="lvl-3"><a href="#h3-8-1">8.1 五维评价</a></li>
-<li class="lvl-3"><a href="#h3-8-2">8.2 校准裁决</a></li>
-<li class="lvl-2"><a href="#h2-9">📎 附录</a></li>
-<li class="lvl-3"><a href="#h3-9-1">9.1 术语表</a></li>
-<li class="lvl-3"><a href="#h3-9-2">9.2 参考资源</a></li>
+    <nav class="toc-nav" id="site-nav">
+      <a class="site-home" href="../../index.html">首页</a>
+      <div class="year">2026</div><a class="nav-item" href="../../papers/2026-04_freeocc/technical_report.html"><span class="nav-title">FreeOcc</span><span class="nav-sub">FreeOcc：免训练、开放词汇的具身占据预测</span></a><a class="nav-item" href="../../papers/2026-03_ovimap/technical_report.html"><span class="nav-title">OVI-MAP</span><span class="nav-sub">OVI-MAP：实例重建与开放词汇语义解耦的在线 3D 实例-语义建图</span></a><a class="nav-item active" href="../../papers/2026-12_khronos/technical_report.html"><span class="nav-title">Khronos</span><span class="nav-sub">Khronos：动态环境中的统一时空度量-语义 SLAM</span></a><a class="nav-item" href="../../papers/2026-08_supermap/technical_report.html"><span class="nav-title">SuperMap</span><span class="nav-sub">SuperMap：面向视觉-语言导航的时空 SLAM 系统</span></a>
     </nav>
+    <div class="side-foot"><a href="https://github.com/Huhhhhha/paper-library-site" target="_blank" rel="noopener">GitHub 仓库 ↗</a></div>
   </aside>
 
   <div class="main">
@@ -302,7 +263,7 @@ html.no-mathjax .equation{
       <button class="btn" id="menu-btn" type="button" aria-label="目录">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>
-      <div class="crumb">论文阅读 / 论文技术报告：Khronos——动态环境中的统一时空度量-语义 SLAM</div>
+      <a class="btn back-mobile" href="../../index.html">← 论文库</a><div class="crumb">论文阅读 / 论文技术报告：Khronos——动态环境中的统一时空度量-语义 SLAM</div>
       <div class="spacer"></div>
       <button class="btn" id="theme-btn" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/><circle cx="12" cy="12" r="4"/></svg>
@@ -606,6 +567,25 @@ $$</div>
   document.querySelectorAll("#toc-nav a").forEach(function (a) {
     a.addEventListener("click", function () { document.body.classList.remove("nav-open"); });
   });
+})();
+</script>
+<script>
+(function () {
+  var f = document.getElementById("paper-filter");
+  if (!f) return;
+  function apply() {
+    var q = f.value.trim().toLowerCase();
+    document.querySelectorAll("#site-nav .nav-item").forEach(function (a) {
+      a.style.display = !q || a.textContent.toLowerCase().indexOf(q) !== -1 ? "" : "none";
+    });
+    document.querySelectorAll("#site-nav .year").forEach(function (y) {
+      var any = Array.prototype.slice.call(y.parentNode.querySelectorAll(".nav-item")).some(function (a) {
+        return a.style.display !== "none";
+      });
+      y.style.display = any ? "" : "none";
+    });
+  }
+  f.addEventListener("input", apply);
 })();
 </script>
 </body>
